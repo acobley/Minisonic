@@ -128,7 +128,7 @@ constexpr int kNumSourcePositions = kLastMultJack + 1;   // 0 (none) .. 21
 //------------------------------------------------------------------------
 enum Param : ParamID
 {
-	kOutputLevel = 0,      // PHONES - the scaffold's output trim, kept at id 0
+	kOutputLevel = 0,      // LEVEL (was PHONES) - the scaffold's output trim, kept at id 0
 
 	kKbdPort,
 	kKbdTune,

@@ -470,7 +470,7 @@ void MinisonicDsp::render (float* left, float* right, int numSamples)
 		mJack[kJackEs1Out] = rail (readInput (kJackEs1In) * mEs[0].env * mEsLevel[0].step (c));
 		mJack[kJackEs2Out] = rail (readInput (kJackEs2In) * mEs[1].env * mEsLevel[1].step (c));
 
-		//---- PANNERS and PHONES ----------------------------------------
+		//---- PANNERS and LEVEL -----------------------------------------
 		double l = 0.0, r = 0.0;
 		for (int p = 0; p < 2; ++p)
 		{

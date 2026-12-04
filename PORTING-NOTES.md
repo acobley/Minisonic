@@ -61,7 +61,7 @@ are 0/1 and are read through a Schmitt trigger (high above 0.5, low below
 | ES/VCA 1, 2 | ATT, DECAY (1 ms–10 s), LEV | TRIG, IN, OUT | AR: RC charge toward 1.3 cut at 1 (ATT = time to full), DECAY = time to −60 dB after the gate falls. Red lamp shows the envelope |
 | ES.1 MANUAL | HOLD (latching), TRIG (momentary) | — | OR'd with ES1's TRIG input |
 | Mult | — | 4 jacks, one node | An output into any mult jack appears on all four (several outputs sum) |
-| Pan 1, 2 / Phones | PAN (equal power), PHONES (−48…+6 dB) | PAN.1, PAN.2 in | The only way to the plug-in's output |
+| Pan 1, 2 / Level | PAN (equal power), LEVEL (−48…+6 dB, the master level after both pans; was labelled PHONES) | PAN.1, PAN.2 in | The only way to the plug-in's output |
 
 **Evaluation order**: each sample the modules run keyboard → noise → ES
 envelopes → ENV → oscillators → ring → filter → VCAs → pans. A cable that

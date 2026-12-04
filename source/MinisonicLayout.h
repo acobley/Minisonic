@@ -59,7 +59,7 @@ constexpr Box kBoxes[] = {
 	{ { 790, 295, 1010, 410 }, "ES/VCA.2", 900 },
 	{ { 1025, 120, 1090, 235 }, "PAN.1", 1057 },
 	{ { 1025, 295, 1090, 410 }, "PAN.2", 1057 },
-	{ { 1105, 200, 1180, 310 }, "PHONES", 1142 },
+	{ { 1105, 200, 1180, 310 }, "LEVEL", 1142 },
 	{ { 810, 249, 990, 283 }, "ES.1 MANUAL", 900 },
 };
 
@@ -126,7 +126,7 @@ struct JackGroup
 /** Two rows, and each group sits under its own module's controls, so the
     panel reads left to right like the knobs above it (Andy, 4 Dec 2026):
     keyboard and mult | OSC.1, OSC.2 | noise, ring, filter, ENV |
-    ES/VCA.1, ES/VCA.2 | OUTPUT (under PAN and PHONES). */
+    ES/VCA.1, ES/VCA.2 | OUTPUT (under PAN and LEVEL). */
 constexpr double kGroupHeight = 54;
 constexpr double kRowPitch = 70;
 constexpr double kRowTop = kPatchPanel.top + 22;
