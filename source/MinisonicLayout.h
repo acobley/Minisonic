@@ -60,6 +60,7 @@ constexpr Box kBoxes[] = {
 	{ { 1025, 120, 1090, 235 }, "PAN.1", 1057 },
 	{ { 1025, 295, 1090, 410 }, "PAN.2", 1057 },
 	{ { 1105, 200, 1180, 310 }, "PHONES", 1142 },
+	{ { 810, 249, 990, 283 }, "ES.1 MANUAL", 900 },
 };
 
 constexpr Knob kKnobs[] = {
@@ -125,7 +126,7 @@ struct JackGroup
 /** Two rows, and each group sits under its own module's controls, so the
     panel reads left to right like the knobs above it (Andy, 4 Dec 2026):
     keyboard and mult | OSC.1, OSC.2 | noise, ring, filter, ENV |
-    ES/VCA.1, ES/VCA.2 | ES.1 MANUAL, OUTPUT (under PAN and PHONES). */
+    ES/VCA.1, ES/VCA.2 | OUTPUT (under PAN and PHONES). */
 constexpr double kGroupHeight = 54;
 constexpr double kRowPitch = 70;
 constexpr double kRowTop = kPatchPanel.top + 22;
@@ -145,7 +146,6 @@ constexpr JackGroup kGroups[] = {
 	{ groupRect (472, 655, 1),  "FILTER",   { kJackFilterIn, kJackFilterIn2, kJackFilterCv1, kJackFilterCv2, kJackFilterOut } },
 	{ groupRect (787, 972, 0),  "ES/VCA.1", { kJackEs1Trig, kJackEs1In, kJackEs1Out } },
 	{ groupRect (787, 972, 1),  "ES/VCA.2", { kJackEs2Trig, kJackEs2In, kJackEs2Out } },
-	{ groupRect (984, 1169, 0),  "ES.1 MANUAL", { kJackNone } },
 	{ groupRect (61, 250, 1), "MULT",     { kJackMult1, kJackMult2, kJackMult3, kJackMult4 } },
 	{ groupRect (984, 1169, 1), "OUTPUT",   { kJackPan1, kJackPan2 } },
 };
@@ -203,11 +203,13 @@ inline void jackCentre (const JackGroup& g, int n, double& x, double& y)
 	y = g.r.top + 22.0;
 }
 
-/** The two ES.1 MANUAL buttons, in the group with no jacks. */
-constexpr double kManualX = (kGroups[9].r.left + kGroups[9].r.right) / 2.0;
-constexpr double kHoldX = kManualX - 30, kTrigX = kManualX + 30;
-constexpr double kButtonY = kGroups[9].r.top + 22.0;
-constexpr double kButtonRadius = 10;
+/** The two ES.1 MANUAL buttons: on the control panel, in the small box
+    between ES/VCA.1 and ES/VCA.2 (Andy, 4 Dec 2026), each with its label
+    to its left. */
+constexpr double kHoldX = 885, kTrigX = 968;
+constexpr double kButtonY = 268;
+constexpr double kButtonRadius = 8;
+constexpr double kButtonLabelDx = -30;
 
 } // namespace Layout
 } // namespace Minisonic

@@ -283,6 +283,10 @@ void Backdrop::draw (CDrawContext* context)
 			drawLettering (context, k.label, Text::kLabel, Palette::kInk, k.x + k.labelDx,
 			               k.y - k.r - 14 + k.labelDy);
 
+	// ---- ES.1 MANUAL's button labels (the buttons are controls) ---------
+	drawLettering (context, "HOLD", Text::kLabel, Palette::kInk, Layout::kHoldX + Layout::kButtonLabelDx, Layout::kButtonY);
+	drawLettering (context, "TRIG", Text::kLabel, Palette::kInk, Layout::kTrigX + Layout::kButtonLabelDx, Layout::kButtonY);
+
 	// ---- the legend and the credit --------------------------------------
 	const double legendY = Layout::kPatchPanel.bottom + 14;
 	context->setFillColor (Palette::kChip);
@@ -852,9 +856,6 @@ void PatchBay::draw (CDrawContext* context)
 		context->drawRect (CRect (tx - w / 2.0, g.r.top - 5.0, tx + w / 2.0, g.r.top + 5.0), kDrawFilled);
 		drawLettering (context, g.title, Text::kJack, Palette::kInk, tx, g.r.top);
 	}
-	// The ES.1 MANUAL button labels (the buttons themselves are controls).
-	drawLettering (context, "HOLD", Text::kJack, Palette::kInk, Layout::kHoldX, Layout::kButtonY + 19.0);
-	drawLettering (context, "TRIG", Text::kJack, Palette::kInk, Layout::kTrigX, Layout::kButtonY + 19.0);
 
 	if (mDragging)
 	{
