@@ -138,7 +138,7 @@ constexpr JackGroup kGroups[] = {
 	{ groupRect (0, 3), "NOISE / EXT", { kJackNoise, kJackExtIn } },
 	{ groupRect (0, 4), "RING",     { kJackRingA, kJackRingB, kJackRingOut } },
 	{ groupRect (0, 5), "ENV.",     { kJackEnvPlus, kJackEnvMinus } },
-	{ groupRect (1, 0), "FILTER",   { kJackFilterIn, kJackFilterCv1, kJackFilterCv2, kJackFilterOut } },
+	{ groupRect (1, 0), "FILTER",   { kJackFilterIn, kJackFilterIn2, kJackFilterCv1, kJackFilterCv2, kJackFilterOut } },
 	{ groupRect (1, 1), "ES/VCA.1", { kJackEs1Trig, kJackEs1In, kJackEs1Out } },
 	{ groupRect (1, 2), "ES/VCA.2", { kJackEs2Trig, kJackEs2In, kJackEs2Out } },
 	{ groupRect (1, 3), "ES.1 MANUAL", { kJackNone } },
@@ -167,7 +167,9 @@ inline const char* jackLabel (int jack)
 		case kJackRingOut: case kJackFilterOut: case kJackEs1Out: case kJackEs2Out: return "OUT";
 		case kJackEnvPlus: return "+E";
 		case kJackEnvMinus: return "-E";
-		case kJackFilterIn: case kJackEs1In: case kJackEs2In: return "IN";
+		case kJackFilterIn: return "IN1";
+		case kJackFilterIn2: return "IN2";
+		case kJackEs1In: case kJackEs2In: return "IN";
 		case kJackEs1Trig: case kJackEs2Trig: return "TRIG";
 		case kJackPan1: return "PAN.1";
 		case kJackPan2: return "PAN.2";

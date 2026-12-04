@@ -86,7 +86,7 @@ const ParamDef kParams[kNumParams] = {
 	MS_PATCH (kPatchOsc2Sync,  "Patch OSC2 Sync",  kJackNone),
 	MS_PATCH (kPatchRingA,     "Patch Ring A",     kJackNone),
 	MS_PATCH (kPatchRingB,     "Patch Ring B",     kJackNone),
-	MS_PATCH (kPatchFilterIn,  "Patch Filter In",  kJackOsc1Out1),
+	MS_PATCH (kPatchFilterIn,  "Patch Filter In 1", kJackOsc1Out1),
 	MS_PATCH (kPatchFilterCv1, "Patch Filter CV1", kJackKbdCv3),
 	MS_PATCH (kPatchFilterCv2, "Patch Filter CV2", kJackEnvPlus),
 	MS_PATCH (kPatchEs1Trig,   "Patch ES1 Trig",   kJackKbdTrig1),
@@ -99,12 +99,15 @@ const ParamDef kParams[kNumParams] = {
 	MS_PATCH (kPatchMult2,     "Patch Mult 2",     kJackNone),
 	MS_PATCH (kPatchMult3,     "Patch Mult 3",     kJackNone),
 	MS_PATCH (kPatchMult4,     "Patch Mult 4",     kJackNone),
-#undef MS_PATCH
 
 	// DRIFT: 0 = rock steady (the default). At 100 % each oscillator
 	// wanders by up to about +-6 cents and starts up to 30 cents out,
 	// settling over a minute or two.
 	{kOscDrift,      "OSC Drift",          "%",   ParamType::Float, 0.,     100.,    0.,      0.,      1.,     0},
+
+	// FILTER IN2, summed with IN1 before the filter. Unplugged by default.
+	MS_PATCH (kPatchFilterIn2, "Patch Filter In 2", kJackNone),
+#undef MS_PATCH
 };
 
 //------------------------------------------------------------------------
@@ -175,7 +178,8 @@ const char* jackName (int jack)
 		case kJackOsc2Sync:  return "OSC2 SYNC";
 		case kJackRingA:     return "RING A";
 		case kJackRingB:     return "RING B";
-		case kJackFilterIn:  return "FILTER IN";
+		case kJackFilterIn:  return "FILTER IN1";
+		case kJackFilterIn2: return "FILTER IN2";
 		case kJackFilterCv1: return "FILTER CV1";
 		case kJackFilterCv2: return "FILTER CV2";
 		case kJackEs1Trig:   return "ES1 TRIG";

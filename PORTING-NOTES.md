@@ -13,6 +13,7 @@ jack for every module input and output and **no internal routing**.
 | 4 Dec 2026 | 0.1.0.0: scaffold, DSP, patch panel editor, Windows CMake + Actions workflow. Built and validated on the Mac (VST3 validator 47/47, `auval` passes). Local git only, no remote yet |
 | 4 Dec 2026 | **Calibrated to A = 440** (Andy): the keyboard's 0 V moved from middle C to A4, OSC FREQ defaults 440 / 220 Hz, and a CAL (A=440) button on each oscillator |
 | 4 Dec 2026 | **Oscillator DRIFT** (Andy): one knob (`kOscDrift`, id 48, default 0) between the oscillators adds a slow per-oscillator wander and a warm-up settle |
+| 4 Dec 2026 | **FILTER IN2** (Andy): a second filter audio input, summed with IN1 (now labelled IN1). Jack 38 (`kJackFilterIn2`) and patch parameter id 49 (`kPatchFilterIn2`), both appended; late inputs are handled by `isLateInputJack` / `kFirstLatePatchParam` |
 
 ## The decisions
 
@@ -53,7 +54,7 @@ are 0/1 and are read through a Schmitt trigger (high above 0.5, low below
 | DRIFT | 0–100 % (default 0) | — | Slow per-oscillator wander (±6 c) plus warm-up settle (≤30 c, τ 30 s); see below |
 | Noise | level | NOISE out | White (xorshift) |
 | Ring | level | A, B in, OUT | A × B × level |
-| Filter | FREQ (20 Hz–20 kHz), RESP, LEV | IN, CV1, CV2 (both unattenuated 1 V/oct), OUT | TPT state-variable low-pass (stable under audio-rate FM), damping 2 → 0.04, band state soft-limited |
+| Filter | FREQ (20 Hz–20 kHz), RESP, LEV | IN1, IN2 (summed), CV1, CV2 (both unattenuated 1 V/oct), OUT | TPT state-variable low-pass (stable under audio-rate FM), damping 2 → 0.04, band state soft-limited |
 | ENV | +E LEV, −E LEV (0–5 V) | +E, −E out | ES1's envelope, and its inverse |
 | ES/VCA 1, 2 | ATT, DECAY (1 ms–10 s), LEV | TRIG, IN, OUT | AR: RC charge toward 1.3 cut at 1 (ATT = time to full), DECAY = time to −60 dB after the gate falls. Red lamp shows the envelope |
 | ES.1 MANUAL | HOLD (latching), TRIG (momentary) | — | OR'd with ES1's TRIG input |
@@ -116,8 +117,8 @@ exactly. Measured at 100 %: at switch-on OSC1 +26.3 c, OSC2 −20.4 c (A4 at
 
 ## How the patch is stored
 
-Every jack that **receives** a cable (16 inputs + 4 mult jacks) is one Enum
-parameter (`kPatch…`, ids 28–47) whose position is the source jack (0 =
+Every jack that **receives** a cable (17 inputs + 4 mult jacks) is one Enum
+parameter (`kPatch…`, ids 28–47, plus FILTER IN2 at 49) whose position is the source jack (0 =
 nothing). So the patch is saved with the project, reaches the processor
 through the normal parameter queue (no messages, which a host may never
 deliver), and hosts that undo parameter edits undo cables. They are
@@ -174,7 +175,7 @@ The ES lamps are hidden read-only output parameters (`kEs1Live`,
 ## Verification run (4 Dec 2026, on the Mac)
 
 ```sh
-tests/run-tests.sh                                   # 42 checks, all pass
+tests/run-tests.sh                                   # 45 checks, all pass
 ./setup-xcode.sh --no-open
 cmake --build build --config Release --target Minisonic      # validator: 47 passed, 0 failed
 cmake --build build --config Release --target Minisonic-au

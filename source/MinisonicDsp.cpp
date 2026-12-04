@@ -462,7 +462,7 @@ void MinisonicDsp::render (float* left, float* right, int numSamples)
 			const double oct = mFilterFreqOct.step (c)
 			                 + clampd (readInput (kJackFilterCv1) + readInput (kJackFilterCv2), -14.0, 14.0);
 			const double hz = clampd (std::exp2 (oct), 10.0, maxHz);
-			const double y = mFilter.process (readInput (kJackFilterIn), hz, mFilterResp.step (c), sr);
+			const double y = mFilter.process (readInput (kJackFilterIn) + readInput (kJackFilterIn2), hz, mFilterResp.step (c), sr);
 			mJack[kJackFilterOut] = rail (y * mFilterLevel.step (c));
 		}
 

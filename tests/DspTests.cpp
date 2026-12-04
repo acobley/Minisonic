@@ -113,8 +113,9 @@ void testParamTable ()
 
 	// The table's patch defaults and kDefaultPatch say the same thing.
 	ok = true;
-	for (int p = kFirstPatchParam; p <= kLastPatchParam; ++p)
-		ok = ok && static_cast<int> (kParams[p].plainDefault) == defaultSourceOf (jackOfPatchParam (p));
+	for (int p = 0; p < kParamCount; ++p)
+		if (isPatchParam (static_cast<ParamID> (p)))
+			ok = ok && static_cast<int> (kParams[p].plainDefault) == defaultSourceOf (jackOfPatchParam (p));
 	check (ok, "default patch: table defaults agree with kDefaultPatch");
 
 	ok = true;
@@ -305,6 +306,43 @@ void testNoInternalRouting ()
 }
 
 //------------------------------------------------------------------------
+/** FILTER IN2: the second audio input is summed with IN1, so a signal
+    sounds the same through either, and two signals mix. */
+void testFilterIn2 ()
+{
+	auto run = [] (int in1, int in2, std::vector<double>& out) {
+		MinisonicDsp dsp;
+		dsp.setSampleRate (kRate);
+		unplugAll (dsp);
+		dsp.setPatch (kJackFilterIn, in1);
+		dsp.setPatch (kJackFilterIn2, in2);
+		setPlain (dsp, kFilterFreq, 2000.0);
+		setPlain (dsp, kFilterLevel, 50.0);
+		dsp.reset ();
+		out.clear ();
+		renderProbe (dsp, 4800, [&] (float, float) { out.push_back (dsp.jackValue (kJackFilterOut)); });
+	};
+	std::vector<double> a, b, both, osc2;
+	run (kJackOsc1Out1, kJackNone, a);
+	run (kJackNone, kJackOsc1Out1, b);
+	run (kJackOsc1Out1, kJackOsc2Out2, both);
+	run (kJackNone, kJackOsc2Out2, osc2);
+	double peakA = 0.0, diff = 0.0, mixErr = 0.0;
+	for (size_t i = 0; i < a.size (); ++i)
+	{
+		peakA = std::max (peakA, std::fabs (a[i]));
+		diff = std::max (diff, std::fabs (a[i] - b[i]));
+		mixErr = std::max (mixErr, std::fabs (both[i] - (a[i] + osc2[i])));
+	}
+	std::printf ("      FILTER IN2: IN1 vs IN2 max difference %.2g; mix vs sum of parts %.3f (peak %.3f)\n", diff, mixErr, peakA);
+	check (peakA > 0.05 && diff == 0.0, "FILTER IN2: a signal into IN2 sounds exactly as into IN1");
+	check (mixErr < 0.05 * peakA, "FILTER IN2: IN1 and IN2 are mixed (summed) into the filter");
+	check (jackOfPatchParam (kPatchFilterIn2) == kJackFilterIn2 && patchParamOfJack (kJackFilterIn2) == kPatchFilterIn2
+	       && isPatchParam (kPatchFilterIn2) && kParams[kPatchFilterIn2].id == kPatchFilterIn2,
+	       "FILTER IN2: has its own patch parameter (appended, ids unchanged)");
+}
+
+//------------------------------------------------------------------------
 void testMultRingSync ()
 {
 	MinisonicDsp dsp;
@@ -445,6 +483,7 @@ int main ()
 	testDrift ();
 	testNoInternalRouting ();
 	testMultRingSync ();
+	testFilterIn2 ();
 	testEnvelopes ();
 	testRobustness ();
 	std::printf ("\n%s: %d failure(s)\n", gFailures ? "FAILED" : "ALL PASSED", gFailures);
