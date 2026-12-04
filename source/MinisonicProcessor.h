@@ -1,0 +1,100 @@
+//------------------------------------------------------------------------
+// Minisonic - audio processor
+//
+// An INSTRUMENT: an event input and one stereo output, no audio input.
+// Four places must agree or the plug-in lands in the wrong list or auval
+// rejects the AU:
+//
+//   * PlugType::kInstrumentSynth in MinisonicEntry.cpp
+//   * the buses added in initialize()
+//   * what setBusArrangements accepts
+//   * the single 0-in / 2-out entry in resource/au-info.plist
+//
+// (EXT IN on the patch panel therefore carries silence for now. Giving it
+// a real input means an aux input bus here AND a 2-in entry in the plist,
+// changed together.)
+//
+// THE BLOCK IS RENDERED IN SEGMENTS split at every note's sampleOffset, so
+// a note is not quantised to the block size.
+//
+// THE PROCESS CONTEXT IS NOT ASKED FOR. Since VST3 3.7 it is opt-in and the
+// default is no flags: anything reading the tempo silently gets 120 in
+// every host, and the validator prints "- None" rather than complaining.
+// Nothing here reads the tempo. The moment something does, add:
+//
+//     Steinberg::uint32 PLUGIN_API getProcessContextRequirements () SMTG_OVERRIDE
+//     {
+//         processContextRequirements.needTempo ();
+//         return AudioEffect::getProcessContextRequirements ();
+//     }
+//------------------------------------------------------------------------
+
+#pragma once
+
+#include "MinisonicDsp.h"
+#include "MinisonicParams.h"
+
+#include "public.sdk/source/vst/vstaudioeffect.h"
+
+#include <vector>
+
+namespace Minisonic {
+
+class MinisonicProcessor : public Steinberg::Vst::AudioEffect
+{
+public:
+	MinisonicProcessor ();
+
+	static Steinberg::FUnknown* createInstance (void*)
+	{
+		return (Steinberg::Vst::IAudioProcessor*)new MinisonicProcessor;
+	}
+
+	Steinberg::tresult PLUGIN_API initialize (Steinberg::FUnknown* context) SMTG_OVERRIDE;
+	Steinberg::tresult PLUGIN_API setBusArrangements (Steinberg::Vst::SpeakerArrangement* inputs,
+	                                                  Steinberg::int32 numIns,
+	                                                  Steinberg::Vst::SpeakerArrangement* outputs,
+	                                                  Steinberg::int32 numOuts) SMTG_OVERRIDE;
+	Steinberg::tresult PLUGIN_API canProcessSampleSize (Steinberg::int32 symbolicSampleSize) SMTG_OVERRIDE;
+	Steinberg::tresult PLUGIN_API setupProcessing (Steinberg::Vst::ProcessSetup& setup) SMTG_OVERRIDE;
+	Steinberg::tresult PLUGIN_API setActive (Steinberg::TBool state) SMTG_OVERRIDE;
+	Steinberg::tresult PLUGIN_API process (Steinberg::Vst::ProcessData& data) SMTG_OVERRIDE;
+	Steinberg::tresult PLUGIN_API setState (Steinberg::IBStream* state) SMTG_OVERRIDE;
+	Steinberg::tresult PLUGIN_API getState (Steinberg::IBStream* state) SMTG_OVERRIDE;
+
+	/** INFINITE. A patch needs no key to sound - OSC1 straight into PAN 1
+	    drones for ever - so a host must never stop calling process() just
+	    because the notes have stopped. */
+	Steinberg::uint32 PLUGIN_API getTailSamples () SMTG_OVERRIDE;
+
+private:
+	/** The single place a parameter id turns into DSP state. */
+	void applyParam (Steinberg::Vst::ParamID id, double normalized);
+
+	void writeOutput (Steinberg::Vst::ProcessData& data, Steinberg::int32 offset, Steinberg::int32 numSamples);
+
+	/** The ES lamps, out through outputParameterChanges at most 30 times a
+	    second, each only when it has moved. */
+	void publishLamps (Steinberg::Vst::ProcessData& data);
+
+	MinisonicDsp mDsp;
+
+	static constexpr int kMaxEventsPerBlock = 256;
+	static constexpr int kChannelCount = 2;
+
+	double mSampleRate = 44100.0;
+	bool   mBypass = false;
+
+	/** What the host last sent for each table parameter, normalised -
+	    what getState writes. Initialised from the table's defaults. */
+	double mNormalized[kNumParams] = {};
+
+	double mLastLamp[2] = { -1.0, -1.0 };
+	double mSamplesSinceLamp = 0.0;
+
+	/** The 32-bit scratch the DSP renders into, sized in setupProcessing
+	    and never on the audio thread. */
+	std::vector<float> mScratch;
+};
+
+} // namespace Minisonic

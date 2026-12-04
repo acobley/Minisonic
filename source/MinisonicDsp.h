@@ -1,0 +1,173 @@
+//------------------------------------------------------------------------
+// Minisonic - the synthesiser, SDK-free
+//
+// NO SDK HEADER MAY ENTER THIS FILE OR ITS .cpp. They compile with a plain
+// `c++ -std=c++17`, so tests/DspTests.cpp can measure the sound before
+// anything is built, and anything the panel shows that the DSP computes
+// comes from a function here that both sides call.
+//
+// WHAT IT IS. Not an emulation of the 1975 Practical Electronics circuit,
+// but the same set of modules - keyboard, two oscillators, noise, ring
+// modulator, filter, an envelope with +E/-E outputs, two envelope
+// shaper/VCAs and two panners - wired the way Andy's own unit was: every
+// module input and output is a jack on a patch panel, and NOTHING IS
+// CONNECTED INTERNALLY. If a cable is not patched, the input reads 0.
+//
+// ONE SAMPLE AT A TIME, IN A FIXED ORDER. Each sample the modules run in
+// signal order (keyboard, noise, envelopes, oscillators, ring, filter,
+// VCAs, panners), each reading its inputs from the jack values written so
+// far. A cable that runs backwards in that order - ES1 OUT into OSC1 CV2,
+// say - therefore carries the previous sample's value: a one-sample delay,
+// like any digital feedback path, and the reason feedback patches are
+// stable rather than undefined.
+//------------------------------------------------------------------------
+
+#pragma once
+
+#include "MinisonicParams.h"
+
+#include <cstdint>
+
+namespace Minisonic {
+
+constexpr double kPi = 3.14159265358979323846;
+
+/** The panel's ES lamps and the tests read this: how ES n's envelope
+    maps to the lamp's brightness. 0..1 in, 0..1 out. */
+inline double lampBrightness (double envelope)
+{
+	return envelope <= 0.0 ? 0.0 : (envelope >= 1.0 ? 1.0 : std::sqrt (envelope));
+}
+
+/** True when the PORT dial is far enough off its stop to glide at all. */
+inline bool portamentoOn (double seconds) { return seconds > 0.0015; }
+
+//------------------------------------------------------------------------
+/** A one-pole smoother for a knob, so a move is never a step. */
+struct Smoothed
+{
+	double current = 0.0;
+	double target  = 0.0;
+	void set (double v) { target = v; }
+	void snap () { current = target; }
+	double step (double coeff) { current += (target - current) * coeff; return current; }
+};
+
+/** Schmitt-trigger gate reader: high above 0.5, low below 0.25, so a
+    slow CV or an audio wave makes clean edges. */
+struct GateReader
+{
+	bool high = false;
+	bool read (double v)
+	{
+		if (high) { if (v < 0.25) high = false; }
+		else      { if (v > 0.5)  high = true; }
+		return high;
+	}
+};
+
+//------------------------------------------------------------------------
+class MinisonicDsp
+{
+public:
+	MinisonicDsp ();
+
+	void setSampleRate (double sampleRate);
+
+	/** Clear every oscillator, filter and envelope, and jump every knob
+	    to its target. After setState, or the knobs glide from the last
+	    project's values. */
+	void reset ();
+
+	/** A table parameter's INTERNAL value (ParamDef::toInternal). Patch
+	    parameters are accepted here too: the internal value is the source
+	    jack. */
+	void setParam (ParamID id, double internal);
+
+	/** Plug receiving jack `to` (an input or a mult jack) into source
+	    jack `from` (an output or a mult jack; 0 unplugs). */
+	void setPatch (int to, int from);
+	int  patchSource (int to) const;
+
+	void noteOn (int pitch);
+	void noteOff (int pitch);
+	void allNotesOff ();
+
+	/** Render n samples. Never allocates. */
+	void render (float* left, float* right, int numSamples);
+
+	/** ES1 / ES2's envelope right now, 0..1 - for the lamps. */
+	double envelope (int es) const { return (es == 0) ? mEs[0].env : mEs[1].env; }
+
+	/** A jack's value after the last sample rendered. For the tests: an
+	    input jack reads what is patched into it. */
+	double jackValue (int jack) const;
+
+	bool gateHeld () const { return mHeldCount > 0; }
+
+private:
+	struct Osc
+	{
+		double phase = 0.0;
+		GateReader sync;
+		double lastSync = 0.0;
+	};
+
+	struct Es
+	{
+		double env = 0.0;
+		double attackCoeff = 0.0;
+		double decayCoeff  = 0.0;
+		double attackSec = 0.004;
+		double decaySec  = 0.45;
+		GateReader gate;
+	};
+
+	struct Filter
+	{
+		double ic1 = 0.0;
+		double ic2 = 0.0;
+		double process (double x, double cutoffHz, double response, double sampleRate);
+	};
+
+	double readInput (int jack) const;
+	void   updateEsCoeffs (Es& es);
+	void   updatePortCoeff ();
+	double kbdTargetVolts () const;
+
+	double mSampleRate = 44100.0;
+	double mSmoothCoeff = 0.0;
+
+	// ---- the patch: source jack for each receiving jack ----
+	int mSource[kNumJacks] = {};
+
+	// ---- jack values (outputs written each sample) ----
+	double mJack[kNumJacks] = {};
+
+	// ---- keyboard ----
+	static constexpr int kMaxHeld = 32;
+	int    mHeld[kMaxHeld] = {};
+	int    mHeldCount = 0;
+	int    mLastNote = 60;
+	double mKbdVolts = 0.0;
+	double mPortSec = 0.001;
+	double mPortCoeff = 1.0;
+	Smoothed mTune, mSpan;
+
+	// ---- modules ----
+	Osc mOsc[2];
+	Smoothed mOscFreqOct[2], mOscMod[2], mOscSig[2], mSyncLev;
+	uint32_t mNoiseState = 0x9E3779B9u;
+	Smoothed mNoiseLevel, mRingLevel;
+	Filter mFilter;
+	Smoothed mFilterFreqOct, mFilterResp, mFilterLevel;
+	Smoothed mEnvPlus, mEnvMinus;
+	Es mEs[2];
+	Smoothed mEsLevel[2];
+	bool mHold = false;
+	bool mTrigButton = false;
+	Smoothed mPan[2];
+	Smoothed mOutGain;
+};
+
+} // namespace Minisonic

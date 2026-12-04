@@ -1,0 +1,334 @@
+//------------------------------------------------------------------------
+// Minisonic - audio processor implementation
+//------------------------------------------------------------------------
+
+#include "MinisonicProcessor.h"
+#include "DenormalGuard.h"
+#include "MinisonicIDs.h"
+
+#include "base/source/fstreamer.h"
+#include "pluginterfaces/vst/ivstevents.h"
+#include "pluginterfaces/vst/ivstparameterchanges.h"
+
+#include <algorithm>
+#include <cmath>
+
+using namespace Steinberg;
+using namespace Steinberg::Vst;
+
+namespace Minisonic {
+
+//------------------------------------------------------------------------
+/** The state stream's layout version. Version 1 is COUNTED - it says how
+    many normalised values follow - so a stream from a build with fewer
+    parameters loads, and the rest take their defaults. That is what
+    "append, never insert" buys. */
+static const int32 kStateVersion = 1;
+
+//------------------------------------------------------------------------
+MinisonicProcessor::MinisonicProcessor ()
+{
+	setControllerClass (kMinisonicControllerUID);
+	for (int i = 0; i < kParamCount; ++i)
+		mNormalized[i] = kParams[i].defaultNormalized ();
+}
+
+//------------------------------------------------------------------------
+tresult PLUGIN_API MinisonicProcessor::initialize (FUnknown* context)
+{
+	const tresult result = AudioEffect::initialize (context);
+	if (result != kResultOk)
+		return result;
+
+	// Notes in, audio out, NO AUDIO INPUT - which is what makes it an aumu.
+	addAudioOutput (STR16 ("Stereo Out"), SpeakerArr::kStereo);
+	// 16 channels, the MIDI convention; the keyboard listens to all of them.
+	addEventInput (STR16 ("Event In"), 16);
+
+	for (int i = 0; i < kParamCount; ++i)
+		applyParam (kParams[i].id, mNormalized[i]);
+	mDsp.reset ();
+	return kResultOk;
+}
+
+//------------------------------------------------------------------------
+tresult PLUGIN_API MinisonicProcessor::setBusArrangements (SpeakerArrangement* inputs, int32 numIns,
+                                                           SpeakerArrangement* outputs, int32 numOuts)
+{
+	// Stereo out, nothing in, nothing else accepted - the same single layout
+	// as resource/au-info.plist, or auval rejects the AU.
+	if (numIns != 0 || numOuts != 1 || outputs[0] != SpeakerArr::kStereo)
+		return kResultFalse;
+	return AudioEffect::setBusArrangements (inputs, numIns, outputs, numOuts);
+}
+
+tresult PLUGIN_API MinisonicProcessor::canProcessSampleSize (int32 symbolicSampleSize)
+{
+	return (symbolicSampleSize == kSample32 || symbolicSampleSize == kSample64) ? kResultTrue : kResultFalse;
+}
+
+//------------------------------------------------------------------------
+tresult PLUGIN_API MinisonicProcessor::setupProcessing (ProcessSetup& setup)
+{
+	mSampleRate = setup.sampleRate;
+	mDsp.setSampleRate (mSampleRate);
+	// ALLOCATION BELONGS HERE: the only place the host says how big a block
+	// to expect.
+	mScratch.assign (static_cast<size_t> (std::max<int32> (setup.maxSamplesPerBlock, 1)) * kChannelCount, 0.f);
+	return AudioEffect::setupProcessing (setup);
+}
+
+tresult PLUGIN_API MinisonicProcessor::setActive (TBool state)
+{
+	if (state)
+	{
+		mDsp.reset ();
+		mLastLamp[0] = mLastLamp[1] = -1.0;
+	}
+	else
+	{
+		mDsp.allNotesOff ();
+	}
+	return AudioEffect::setActive (state);
+}
+
+uint32 PLUGIN_API MinisonicProcessor::getTailSamples ()
+{
+	return kInfiniteTail;
+}
+
+//------------------------------------------------------------------------
+void MinisonicProcessor::applyParam (ParamID id, double normalized)
+{
+	// kBypass first: it is 1000 and not in the table.
+	if (id == kBypass)
+	{
+		mBypass = (normalized >= 0.5);
+		return;
+	}
+	if (!isTableParam (id))
+		return;
+
+	mNormalized[id] = normalized;
+	// toInternal, not toPlain: the DSP is handed seconds, octaves, gains.
+	mDsp.setParam (id, paramDef (id).toInternal (normalized));
+}
+
+//------------------------------------------------------------------------
+void MinisonicProcessor::writeOutput (ProcessData& data, int32 offset, int32 numSamples)
+{
+	if (data.numOutputs < 1 || data.outputs[0].numChannels < kChannelCount || numSamples <= 0)
+		return;
+
+	const float* const left  = mScratch.data ();
+	const float* const right = mScratch.data () + numSamples;
+
+	if (data.symbolicSampleSize == kSample64)
+	{
+		double** out = data.outputs[0].channelBuffers64;
+		for (int32 i = 0; i < numSamples; ++i)
+		{
+			out[0][offset + i] = left[i];
+			out[1][offset + i] = right[i];
+		}
+	}
+	else
+	{
+		float** out = data.outputs[0].channelBuffers32;
+		std::copy (left, left + numSamples, out[0] + offset);
+		std::copy (right, right + numSamples, out[1] + offset);
+	}
+}
+
+//------------------------------------------------------------------------
+tresult PLUGIN_API MinisonicProcessor::process (ProcessData& data)
+{
+	ScopedFlushDenormals noDenormals;
+
+	// PARAMETERS FIRST, before any early return, or a parameter-only block
+	// (numSamples == 0) would be thrown away. The last point in each queue:
+	// the DSP's smoothers keep a mid-block move from being a step.
+	if (IParameterChanges* changes = data.inputParameterChanges)
+	{
+		const int32 count = changes->getParameterCount ();
+		for (int32 i = 0; i < count; ++i)
+		{
+			IParamValueQueue* queue = changes->getParameterData (i);
+			if (queue == nullptr)
+				continue;
+			const int32 points = queue->getPointCount ();
+			int32 offset = 0;
+			ParamValue value = 0.0;
+			if (points > 0 && queue->getPoint (points - 1, offset, value) == kResultTrue)
+				applyParam (queue->getParameterId (), value);
+		}
+	}
+
+	const int32 numSamples = data.numSamples;
+
+	// The notes, with offsets, SORTED: nothing in the spec promises order.
+	struct NoteEvent { int32 offset; int16 pitch; bool on; };
+	NoteEvent events[kMaxEventsPerBlock];
+	int eventCount = 0;
+
+	if (data.inputEvents != nullptr)
+	{
+		const int32 count = data.inputEvents->getEventCount ();
+		for (int32 i = 0; i < count && eventCount < kMaxEventsPerBlock; ++i)
+		{
+			Event e = {};
+			if (data.inputEvents->getEvent (i, e) != kResultOk)
+				continue;
+			NoteEvent n {};
+			n.offset = std::max<int32> (0, std::min<int32> (e.sampleOffset, std::max<int32> (0, numSamples - 1)));
+			if (e.type == Event::kNoteOnEvent)
+			{
+				n.pitch = e.noteOn.pitch;
+				n.on = (e.noteOn.velocity > 0.f);   // velocity 0 is a note-off
+			}
+			else if (e.type == Event::kNoteOffEvent)
+			{
+				n.pitch = e.noteOff.pitch;
+				n.on = false;
+			}
+			else
+				continue;
+			events[eventCount++] = n;
+		}
+	}
+	std::stable_sort (events, events + eventCount,
+	                  [] (const NoteEvent& a, const NoteEvent& b) { return a.offset < b.offset; });
+
+	if (numSamples <= 0 || data.numOutputs < 1)
+	{
+		// A key released in an empty block must still release.
+		for (int i = 0; i < eventCount; ++i)
+			events[i].on ? mDsp.noteOn (events[i].pitch) : mDsp.noteOff (events[i].pitch);
+		return kResultOk;
+	}
+
+	// Never grow the scratch on the audio thread: an oversize block is refused.
+	if (mScratch.size () < static_cast<size_t> (numSamples) * kChannelCount)
+		return kResultFalse;
+
+	int32 position = 0;
+	int next = 0;
+	while (position < numSamples)
+	{
+		while (next < eventCount && events[next].offset <= position)
+		{
+			const NoteEvent& e = events[next++];
+			e.on ? mDsp.noteOn (e.pitch) : mDsp.noteOff (e.pitch);
+		}
+		const int32 end = (next < eventCount) ? events[next].offset : numSamples;
+		const int32 length = end - position;
+
+		float* const left  = mScratch.data ();
+		float* const right = mScratch.data () + length;
+		if (mBypass)
+		{
+			// AN INSTRUMENT'S BYPASS IS SILENCE, not a dry path.
+			std::fill (left, left + length, 0.f);
+			std::fill (right, right + length, 0.f);
+		}
+		else
+		{
+			mDsp.render (left, right, length);
+		}
+		writeOutput (data, position, length);
+		position = end;
+	}
+
+	// Never flagged silent unless bypassed: a patch can drone with no key,
+	// and a bus flagged silent that is not is far worse than the reverse.
+	data.outputs[0].silenceFlags = mBypass ? 3 : 0;
+
+	mSamplesSinceLamp += numSamples;
+	publishLamps (data);
+	return kResultOk;
+}
+
+//------------------------------------------------------------------------
+void MinisonicProcessor::publishLamps (ProcessData& data)
+{
+	if (data.outputParameterChanges == nullptr || data.numSamples <= 0)
+		return;
+	const bool forced = mLastLamp[0] < 0.0 || mLastLamp[1] < 0.0;
+	if (!forced && mSamplesSinceLamp < mSampleRate / 30.0)
+		return;
+
+	const ParamID ids[2] = { kEs1Live, kEs2Live };
+	bool published = false;
+	for (int i = 0; i < 2; ++i)
+	{
+		const double v = mBypass ? 0.0 : std::clamp (mDsp.envelope (i), 0.0, 1.0);
+		if (mLastLamp[i] >= 0.0 && std::fabs (v - mLastLamp[i]) < 2.0e-3)
+			continue;
+		int32 index = 0;
+		if (IParamValueQueue* queue = data.outputParameterChanges->addParameterData (ids[i], index))
+		{
+			int32 point = 0;
+			queue->addPoint (data.numSamples - 1, v, point);
+			mLastLamp[i] = v;
+			published = true;
+		}
+	}
+	if (published || forced)
+		mSamplesSinceLamp = 0.0;
+}
+
+//------------------------------------------------------------------------
+tresult PLUGIN_API MinisonicProcessor::getState (IBStream* state)
+{
+	if (state == nullptr)
+		return kResultFalse;
+	IBStreamer streamer (state, kLittleEndian);
+	streamer.writeInt32 (kStateVersion);
+	streamer.writeInt32 (kNumParams);
+	// NORMALISED: a plain range may change between versions.
+	for (int i = 0; i < kParamCount; ++i)
+		streamer.writeDouble (mNormalized[i]);
+	streamer.writeInt32 (mBypass ? 1 : 0);
+	return kResultOk;
+}
+
+tresult PLUGIN_API MinisonicProcessor::setState (IBStream* state)
+{
+	if (state == nullptr)
+		return kResultFalse;
+	IBStreamer streamer (state, kLittleEndian);
+
+	int32 version = 0, count = 0;
+	if (!streamer.readInt32 (version) || version > kStateVersion)
+		return kResultFalse;   // unreadable, or from a newer build: do not guess
+	if (!streamer.readInt32 (count))
+		return kResultFalse;
+
+	// EVERYTHING THE STREAM DOES NOT MENTION GOES BACK TO ITS DEFAULT, or a
+	// short stream inherits the previous project's values - including its
+	// patch cables. The controller's setComponentState does the same.
+	for (int i = 0; i < kParamCount; ++i)
+		applyParam (kParams[i].id, kParams[i].defaultNormalized ());
+	mBypass = false;
+
+	for (int32 i = 0; i < count; ++i)
+	{
+		double v = 0.0;
+		if (!streamer.readDouble (v))
+			return kResultFalse;
+		if (i < kParamCount)
+			applyParam (static_cast<ParamID> (i), v);
+	}
+	// The momentary TRIG button is never restored held down.
+	applyParam (kEs1Trig, 0.0);
+
+	int32 bypass = 0;
+	if (streamer.readInt32 (bypass))
+		mBypass = (bypass != 0);
+
+	// The smoothers must not glide from the last project's values.
+	mDsp.reset ();
+	return kResultOk;
+}
+
+} // namespace Minisonic

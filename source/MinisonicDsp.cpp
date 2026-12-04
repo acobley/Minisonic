@@ -1,0 +1,439 @@
+//------------------------------------------------------------------------
+// Minisonic - the synthesiser, SDK-free (see MinisonicDsp.h)
+//------------------------------------------------------------------------
+
+#include "MinisonicDsp.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <iterator>
+
+namespace Minisonic {
+
+namespace {
+
+/** Knob smoothing: a 10 ms time constant. Long enough that a jump in a
+    level is not a click, short enough that a dial feels connected. */
+constexpr double kSmoothSeconds = 0.010;
+
+/** The keyboard puts out 0 V at middle C. */
+constexpr int kMiddleCNote = 60;
+
+/** The highest frequency an oscillator or the filter is allowed to reach,
+    as a fraction of the sample rate. Past it the polyBLEP correction and
+    the bilinear filter both stop meaning anything. */
+constexpr double kMaxFreqFraction = 0.45;
+
+/** The ES envelope is an RC charge toward a target ABOVE full scale, cut
+    off at 1 - an analogue attack's shape, convex rather than a ramp. */
+constexpr double kAttackTarget = 1.3;
+
+/** polyBLEP: the band-limiting correction at a waveform step. */
+inline double polyBlep (double t, double dt)
+{
+	if (t < dt)
+	{
+		t /= dt;
+		return t + t - t * t - 1.0;
+	}
+	if (t > 1.0 - dt)
+	{
+		t = (t - 1.0) / dt;
+		return t * t + t + t + 1.0;
+	}
+	return 0.0;
+}
+
+inline double clampd (double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+/** A NaN or infinity anywhere in a feedback patch would latch for ever;
+    anything not finite becomes 0. Relies on the build NOT using
+    -ffinite-math-only (see PORT_FINITE_MATH_FLAGS in CMakeLists.txt). */
+inline double finite (double v) { return std::isfinite (v) ? v : 0.0; }
+
+/** THE SUPPLY RAILS. A patch can feed any output back into any input, and
+    some loops have gain above one (ring out into ring A, the filter into
+    itself) - in hardware they stop at the rails. Every module that can
+    gain does the same here: untouched up to +-2 (twice the nominal audio
+    level, so normal patches never meet it), then a smooth knee that never
+    passes +-4. The knee joins with the same slope, so there is no edge. */
+inline double rail (double v)
+{
+	constexpr double kKnee = 2.0;
+	const double a = std::fabs (v);
+	if (!(a > kKnee))
+		return finite (v);
+	const double out = kKnee + kKnee * std::tanh ((a - kKnee) / kKnee);
+	return (v < 0.0) ? -out : out;
+}
+
+} // anonymous namespace
+
+//------------------------------------------------------------------------
+MinisonicDsp::MinisonicDsp ()
+{
+	// Every parameter to its table default, so an engine nobody configures
+	// still plays the default patch.
+	for (int i = 0; i < kParamCount; ++i)
+		setParam (kParams[i].id, kParams[i].toInternal (kParams[i].defaultNormalized ()));
+	setSampleRate (44100.0);
+	reset ();
+}
+
+//------------------------------------------------------------------------
+void MinisonicDsp::setSampleRate (double sampleRate)
+{
+	mSampleRate = (sampleRate > 1000.0) ? sampleRate : 44100.0;
+	mSmoothCoeff = 1.0 - std::exp (-1.0 / (kSmoothSeconds * mSampleRate));
+	updateEsCoeffs (mEs[0]);
+	updateEsCoeffs (mEs[1]);
+	updatePortCoeff ();
+}
+
+//------------------------------------------------------------------------
+void MinisonicDsp::reset ()
+{
+	for (Smoothed* s : { &mTune, &mSpan, &mOscFreqOct[0], &mOscFreqOct[1], &mOscMod[0], &mOscMod[1],
+	                     &mOscSig[0], &mOscSig[1], &mSyncLev, &mNoiseLevel, &mRingLevel,
+	                     &mFilterFreqOct, &mFilterResp, &mFilterLevel, &mEnvPlus, &mEnvMinus,
+	                     &mEsLevel[0], &mEsLevel[1], &mPan[0], &mPan[1], &mOutGain })
+		s->snap ();
+
+	// The two oscillators start a third of a cycle apart, so a patch with
+	// both at the same pitch does not begin phase-locked.
+	mOsc[0] = Osc ();
+	mOsc[1] = Osc ();
+	mOsc[1].phase = 1.0 / 3.0;
+	mFilter = Filter ();
+	for (Es& es : mEs)
+	{
+		es.env = 0.0;
+		es.gate = GateReader ();
+	}
+	std::fill (std::begin (mJack), std::end (mJack), 0.0);
+	mKbdVolts = kbdTargetVolts ();
+}
+
+//------------------------------------------------------------------------
+void MinisonicDsp::updateEsCoeffs (Es& es)
+{
+	// Attack: the time to charge from 0 to 1 toward kAttackTarget is
+	// tau * ln (T / (T - 1)), so tau = attack / that.
+	const double attackTau = es.attackSec / std::log (kAttackTarget / (kAttackTarget - 1.0));
+	es.attackCoeff = 1.0 - std::exp (-1.0 / (std::max (attackTau, 1.0e-5) * mSampleRate));
+	// Decay: the dial is the time to fall 60 dB.
+	const double decayTau = es.decaySec / std::log (1000.0);
+	es.decayCoeff = std::exp (-1.0 / (std::max (decayTau, 1.0e-5) * mSampleRate));
+}
+
+void MinisonicDsp::updatePortCoeff ()
+{
+	// PORT is the time constant of a one-pole glide in volts - the RC lag
+	// of the original's portamento.
+	mPortCoeff = portamentoOn (mPortSec) ? 1.0 - std::exp (-1.0 / (mPortSec * mSampleRate)) : 1.0;
+}
+
+//------------------------------------------------------------------------
+void MinisonicDsp::setParam (ParamID id, double v)
+{
+	if (isPatchParam (id))
+	{
+		setPatch (jackOfPatchParam (id), static_cast<int> (v));
+		return;
+	}
+
+	switch (id)
+	{
+		case kOutputLevel:  mOutGain.set (std::pow (10.0, v / 20.0)); break;
+		case kKbdPort:      mPortSec = v; updatePortCoeff (); break;
+		case kKbdTune:      mTune.set (v); break;
+		case kKbdSpan:      mSpan.set (v); break;
+
+		// Frequencies are smoothed in OCTAVES, so a sweep of the dial is
+		// even across the range rather than slow at the bottom.
+		case kOsc1Freq:     mOscFreqOct[0].set (std::log2 (v)); break;
+		case kOsc1Mod:      mOscMod[0].set (v); break;
+		case kOsc1Sig:      mOscSig[0].set (v); break;
+		case kOsc2SyncLev:  mSyncLev.set (v); break;
+		case kOsc2Freq:     mOscFreqOct[1].set (std::log2 (v)); break;
+		case kOsc2Mod:      mOscMod[1].set (v); break;
+		case kOsc2Sig:      mOscSig[1].set (v); break;
+
+		case kNoiseLevel:   mNoiseLevel.set (v); break;
+		case kRingLevel:    mRingLevel.set (v); break;
+
+		case kFilterFreq:   mFilterFreqOct.set (std::log2 (v)); break;
+		case kFilterResp:   mFilterResp.set (v); break;
+		case kFilterLevel:  mFilterLevel.set (v); break;
+
+		case kEnvPlus:      mEnvPlus.set (v); break;
+		case kEnvMinus:     mEnvMinus.set (v); break;
+
+		case kEs1Attack:    mEs[0].attackSec = v; updateEsCoeffs (mEs[0]); break;
+		case kEs1Decay:     mEs[0].decaySec  = v; updateEsCoeffs (mEs[0]); break;
+		case kEs1Level:     mEsLevel[0].set (v); break;
+		case kEs2Attack:    mEs[1].attackSec = v; updateEsCoeffs (mEs[1]); break;
+		case kEs2Decay:     mEs[1].decaySec  = v; updateEsCoeffs (mEs[1]); break;
+		case kEs2Level:     mEsLevel[1].set (v); break;
+
+		case kPan1:         mPan[0].set (v); break;
+		case kPan2:         mPan[1].set (v); break;
+
+		case kEs1Hold:      mHold = (v >= 0.5); break;
+		case kEs1Trig:      mTrigButton = (v >= 0.5); break;
+
+		default:
+			// A parameter in the table that nothing reads. Appending one
+			// and forgetting this switch is the quiet failure, so it is
+			// named here.
+			break;
+	}
+}
+
+//------------------------------------------------------------------------
+void MinisonicDsp::setPatch (int to, int from)
+{
+	if (!(isInputJack (to) || isMultJack (to)))
+		return;
+	// A mult jack is fed by an output only: mult-to-mult is the same node
+	// already, and accepting it would let a mult feed itself.
+	if (isMultJack (to) && !isOutputJack (from))
+		from = kJackNone;
+	if (!(from == kJackNone || isOutputJack (from) || isMultJack (from)))
+		from = kJackNone;
+	mSource[to] = from;
+}
+
+int MinisonicDsp::patchSource (int to) const
+{
+	return (to > 0 && to < kNumJacks) ? mSource[to] : kJackNone;
+}
+
+//------------------------------------------------------------------------
+double MinisonicDsp::readInput (int jack) const
+{
+	const int src = mSource[jack];
+	if (src == kJackNone)
+		return 0.0;
+	if (isOutputJack (src))
+		return mJack[src];
+
+	// THE MULT: the sum of everything plugged into any of its four jacks.
+	// With one source - the usual case - that is simply the source.
+	double sum = 0.0;
+	for (int m = kFirstMultJack; m <= kLastMultJack; ++m)
+		if (isOutputJack (mSource[m]))
+			sum += mJack[mSource[m]];
+	return sum;
+}
+
+double MinisonicDsp::jackValue (int jack) const
+{
+	if (jack <= 0 || jack >= kNumJacks)
+		return 0.0;
+	if (isOutputJack (jack))
+		return mJack[jack];
+	if (isMultJack (jack))
+	{
+		double sum = 0.0;
+		for (int m = kFirstMultJack; m <= kLastMultJack; ++m)
+			if (isOutputJack (mSource[m]))
+				sum += mJack[mSource[m]];
+		return sum;
+	}
+	return readInput (jack);
+}
+
+//------------------------------------------------------------------------
+// The keyboard: monophonic, LAST-NOTE PRIORITY, SINGLE TRIGGER. The gate
+// stays high while any key is down, so a legato phrase does not restart
+// the envelopes - the behaviour of a keyboard whose gate comes from a
+// key-down detector. Releasing the sounding key falls back to the most
+// recent key still held.
+//------------------------------------------------------------------------
+void MinisonicDsp::noteOn (int pitch)
+{
+	noteOff (pitch);   // a repeated note-on moves the key to the top
+	if (mHeldCount < kMaxHeld)
+		mHeld[mHeldCount++] = pitch;
+	mLastNote = pitch;
+}
+
+void MinisonicDsp::noteOff (int pitch)
+{
+	int w = 0;
+	for (int r = 0; r < mHeldCount; ++r)
+		if (mHeld[r] != pitch)
+			mHeld[w++] = mHeld[r];
+	mHeldCount = w;
+	if (mHeldCount > 0)
+		mLastNote = mHeld[mHeldCount - 1];
+	// With no key held the CV stays on the last note, as a sample-and-hold
+	// keyboard's does, so a release tail does not jump in pitch.
+}
+
+void MinisonicDsp::allNotesOff ()
+{
+	mHeldCount = 0;
+}
+
+double MinisonicDsp::kbdTargetVolts () const
+{
+	return (mLastNote - kMiddleCNote) / 12.0;
+}
+
+//------------------------------------------------------------------------
+// The filter: a state-variable low-pass in the topology-preserving form,
+// which stays stable when the cutoff is modulated at audio rate - and on
+// this instrument it will be. RESP takes the damping from 2 (no peak) down
+// to 0.04 (a Q of 25: it rings, and sings with a little drive). The band
+// state is soft-limited so a resonant peak saturates instead of growing
+// without bound.
+//------------------------------------------------------------------------
+double MinisonicDsp::Filter::process (double x, double cutoffHz, double response, double sampleRate)
+{
+	const double g = std::tan (kPi * cutoffHz / sampleRate);
+	const double k = 2.0 - 1.96 * response;
+	const double a1 = 1.0 / (1.0 + g * (g + k));
+	const double a2 = g * a1;
+	const double a3 = g * a2;
+
+	const double v3 = x - ic2;
+	const double v1 = a1 * ic1 + a2 * v3;
+	const double v2 = ic2 + a2 * ic1 + a3 * v3;
+	ic1 = 2.0 * v1 - ic1;
+	ic2 = 2.0 * v2 - ic2;
+
+	ic1 = 3.0 * std::tanh (ic1 / 3.0);
+	ic1 = finite (ic1);
+	ic2 = finite (ic2);
+	return v2;
+}
+
+//------------------------------------------------------------------------
+void MinisonicDsp::render (float* left, float* right, int numSamples)
+{
+	if (left == nullptr || right == nullptr || numSamples <= 0)
+		return;
+
+	const double c = mSmoothCoeff;
+	const double sr = mSampleRate;
+	const double maxHz = kMaxFreqFraction * sr;
+
+	for (int i = 0; i < numSamples; ++i)
+	{
+		//---- KEYBOARD --------------------------------------------------
+		const double target = kbdTargetVolts ();
+		mKbdVolts += (target - mKbdVolts) * mPortCoeff;
+		const double kbdCv = mKbdVolts * mSpan.step (c) + mTune.step (c);
+		const double gate = (mHeldCount > 0) ? 1.0 : 0.0;
+		mJack[kJackKbdCv1] = mJack[kJackKbdCv2] = mJack[kJackKbdCv3] = kbdCv;
+		mJack[kJackKbdTrig1] = mJack[kJackKbdTrig2] = gate;
+
+		//---- NOISE, EXT ------------------------------------------------
+		// xorshift32: white, uniform in -1..1.
+		mNoiseState ^= mNoiseState << 13;
+		mNoiseState ^= mNoiseState >> 17;
+		mNoiseState ^= mNoiseState << 5;
+		const double white = static_cast<double> (mNoiseState) * (2.0 / 4294967296.0) - 1.0;
+		mJack[kJackNoise] = white * mNoiseLevel.step (c);
+		// EXT IN: no audio input bus yet, so the jack carries silence.
+		mJack[kJackExtIn] = 0.0;
+
+		//---- ENVELOPE SHAPERS: the envelope half -----------------------
+		for (int e = 0; e < 2; ++e)
+		{
+			Es& es = mEs[e];
+			bool high = es.gate.read (readInput (e == 0 ? kJackEs1Trig : kJackEs2Trig));
+			if (e == 0)
+				high = high || mHold || mTrigButton;
+
+			if (high)
+			{
+				if (es.env < 1.0)
+					es.env = std::min (1.0, es.env + (kAttackTarget - es.env) * es.attackCoeff);
+			}
+			else
+			{
+				es.env *= es.decayCoeff;
+				if (es.env < 1.0e-7)
+					es.env = 0.0;
+			}
+		}
+
+		//---- ENV: +E and -E, from ES1 ----------------------------------
+		mJack[kJackEnvPlus]  = mEs[0].env * mEnvPlus.step (c);
+		mJack[kJackEnvMinus] = -mEs[0].env * mEnvMinus.step (c);
+
+		//---- OSCILLATORS -----------------------------------------------
+		for (int o = 0; o < 2; ++o)
+		{
+			Osc& osc = mOsc[o];
+			const int cv1 = (o == 0) ? kJackOsc1Cv1 : kJackOsc2Cv1;
+			const int cv2 = (o == 0) ? kJackOsc1Cv2 : kJackOsc2Cv2;
+			const double oct = mOscFreqOct[o].step (c)
+			                 + clampd (readInput (cv1) + mOscMod[o].step (c) * readInput (cv2), -14.0, 14.0);
+			const double hz = clampd (std::exp2 (oct), 0.01, maxHz);
+			const double dt = hz / sr;
+
+			// SYNC (OSC2 only): on a rising edge at SYNC, pull the phase
+			// back toward zero by SYNC LEV - all the way at 100 %.
+			const double syncLev = (o == 1) ? mSyncLev.step (c) : 0.0;
+			if (o == 1)
+			{
+				const bool wasHigh = osc.sync.high;
+				if (osc.sync.read (readInput (kJackOsc2Sync)) && !wasHigh)
+					osc.phase *= (1.0 - syncLev);
+			}
+
+			const double t = osc.phase;
+			const double saw = 2.0 * t - 1.0 - polyBlep (t, dt);
+			double t2 = t + 0.5;
+			if (t2 >= 1.0)
+				t2 -= 1.0;
+			const double square = ((t < 0.5) ? 1.0 : -1.0) + polyBlep (t, dt) - polyBlep (t2, dt);
+
+			const double sig = mOscSig[o].step (c);
+			mJack[(o == 0) ? kJackOsc1Out1 : kJackOsc2Out1] = saw * sig;
+			mJack[(o == 0) ? kJackOsc1Out2 : kJackOsc2Out2] = square * sig;
+
+			osc.phase += dt;
+			if (osc.phase >= 1.0)
+				osc.phase -= std::floor (osc.phase);
+		}
+
+		//---- RING MODULATOR --------------------------------------------
+		mJack[kJackRingOut] = rail (readInput (kJackRingA) * readInput (kJackRingB) * mRingLevel.step (c));
+
+		//---- FILTER ----------------------------------------------------
+		// Two CV inputs, each at 1 V/oct and unattenuated: the attenuators
+		// are at the sources (ENV's levels, the keyboard's span).
+		{
+			const double oct = mFilterFreqOct.step (c)
+			                 + clampd (readInput (kJackFilterCv1) + readInput (kJackFilterCv2), -14.0, 14.0);
+			const double hz = clampd (std::exp2 (oct), 10.0, maxHz);
+			const double y = mFilter.process (readInput (kJackFilterIn), hz, mFilterResp.step (c), sr);
+			mJack[kJackFilterOut] = rail (y * mFilterLevel.step (c));
+		}
+
+		//---- ENVELOPE SHAPERS: the VCA half ----------------------------
+		mJack[kJackEs1Out] = rail (readInput (kJackEs1In) * mEs[0].env * mEsLevel[0].step (c));
+		mJack[kJackEs2Out] = rail (readInput (kJackEs2In) * mEs[1].env * mEsLevel[1].step (c));
+
+		//---- PANNERS and PHONES ----------------------------------------
+		double l = 0.0, r = 0.0;
+		for (int p = 0; p < 2; ++p)
+		{
+			const double in = readInput (p == 0 ? kJackPan1 : kJackPan2);
+			const double angle = (mPan[p].step (c) + 1.0) * (kPi / 4.0);   // equal power
+			l += in * std::cos (angle);
+			r += in * std::sin (angle);
+		}
+		const double gain = mOutGain.step (c);
+		left[i]  = static_cast<float> (finite (l * gain));
+		right[i] = static_cast<float> (finite (r * gain));
+	}
+}
+
+} // namespace Minisonic

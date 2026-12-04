@@ -1,0 +1,364 @@
+//------------------------------------------------------------------------
+// Minisonic - SDK-free DSP tests
+//
+//   tests/run-tests.sh        (or: ctest --test-dir build -C Release)
+//
+// Compiled directly against MinisonicDsp.cpp and MinisonicParams.cpp with a
+// plain c++: no VST3 SDK, so the sound can be measured before anything is
+// built. Each check prints PASS/FAIL; the exit code is the failure count.
+//------------------------------------------------------------------------
+
+#include "MinisonicDsp.h"
+#include "MinisonicParams.h"
+
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+using namespace Minisonic;
+
+namespace {
+
+int gFailures = 0;
+
+void check (bool ok, const char* what)
+{
+	std::printf ("%s  %s\n", ok ? "PASS" : "FAIL", what);
+	if (!ok)
+		++gFailures;
+}
+
+constexpr double kRate = 48000.0;
+
+void setPlain (MinisonicDsp& dsp, ParamID id, double plain)
+{
+	const ParamDef& d = paramDef (id);
+	dsp.setParam (id, d.toInternal (d.toNormalized (plain)));
+}
+
+void unplugAll (MinisonicDsp& dsp)
+{
+	for (int j = 0; j < kNumJacks; ++j)
+		if (isInputJack (j) || isMultJack (j))
+			dsp.setPatch (j, kJackNone);
+}
+
+/** Render n samples one at a time, calling probe after each. */
+template <typename F>
+void renderProbe (MinisonicDsp& dsp, int n, F probe)
+{
+	float l = 0.f, r = 0.f;
+	for (int i = 0; i < n; ++i)
+	{
+		dsp.render (&l, &r, 1);
+		probe (l, r);
+	}
+}
+
+/** Frequency of a jack's signal from its rising zero crossings. */
+double measureHz (MinisonicDsp& dsp, int jack, double seconds)
+{
+	const int n = static_cast<int> (seconds * kRate);
+	double prev = dsp.jackValue (jack);
+	int first = -1, last = -1, crossings = 0;
+	for (int i = 0; i < n; ++i)
+	{
+		float l, r;
+		dsp.render (&l, &r, 1);
+		const double v = dsp.jackValue (jack);
+		if (prev < 0.0 && v >= 0.0)
+		{
+			if (first < 0) first = i;
+			last = i;
+			++crossings;
+		}
+		prev = v;
+	}
+	if (crossings < 2)
+		return 0.0;
+	return (crossings - 1) * kRate / (last - first);
+}
+
+double dbfs (double peak) { return 20.0 * std::log10 (std::max (peak, 1.0e-12)); }
+
+//------------------------------------------------------------------------
+void testParamTable ()
+{
+	bool ok = true;
+	for (int i = 0; i < kParamCount; ++i)
+		ok = ok && kParams[i].id == static_cast<ParamID> (i) && kParams[i].title && kParams[i].units;
+	check (ok, "table: ids dense and in order, no null title or units");
+
+	const ParamDef& freq = paramDef (kOsc1Freq);
+	check (std::fabs (freq.toPlain (0.0) - 8.0) < 1e-9 && std::fabs (freq.toPlain (1.0) - 8000.0) < 1e-6
+	           && std::fabs (freq.toPlain (0.5) - std::sqrt (8.0 * 8000.0)) < 1e-6,
+	       "OSC1 Freq: log 8 Hz .. 8 kHz, geometric middle");
+	check (std::fabs (paramDef (kEs1Decay).toInternal (paramDef (kEs1Decay).toNormalized (450.0)) - 0.45) < 1e-9,
+	       "ES1 Decay: 450 ms plain is 0.45 s internal");
+	check (std::fabs (paramDef (kPan1).toInternal (0.5)) < 1e-12, "Pan: centre is 0");
+	check (paramDef (kBypass).id == 0, "paramDef(kBypass) falls back to entry 0, no read past the end");
+
+	// Patch parameters: every position round-trips.
+	ok = true;
+	for (int s = 0; s < kNumSourcePositions; ++s)
+		ok = ok && patchSourceOf (patchNormalized (s)) == s
+		        && static_cast<int> (paramDef (kPatchPan1).toInternal (patchNormalized (s))) == s;
+	check (ok, "patch parameters: every source position round-trips");
+
+	ok = true;
+	for (int j = 0; j < kNumJacks; ++j)
+		if (isInputJack (j) || isMultJack (j))
+			ok = ok && jackOfPatchParam (static_cast<ParamID> (patchParamOfJack (j))) == j;
+	check (ok, "patch parameters: jack <-> parameter mapping is one to one");
+
+	// The table's patch defaults and kDefaultPatch say the same thing.
+	ok = true;
+	for (int p = kFirstPatchParam; p < kParamCount; ++p)
+		ok = ok && static_cast<int> (kParams[p].plainDefault) == defaultSourceOf (jackOfPatchParam (p));
+	check (ok, "default patch: table defaults agree with kDefaultPatch");
+
+	ok = true;
+	for (int j = 1; j < kNumJacks; ++j)
+		ok = ok && jackName (j)[0] != 0;
+	check (ok, "every jack has a name");
+}
+
+//------------------------------------------------------------------------
+void testDefaultPatchSound ()
+{
+	MinisonicDsp dsp;
+	dsp.setSampleRate (kRate);
+	dsp.reset ();
+
+	double peak = 0.0;
+	renderProbe (dsp, 4800, [&] (float l, float r) { peak = std::max ({peak, (double) std::fabs (l), (double) std::fabs (r)}); });
+	check (peak == 0.0, "default patch, no key: exact silence");
+
+	// A key held for 1 s at middle C, then released.
+	dsp.noteOn (60);
+	double peakL = 0.0, peakR = 0.0, sumSq = 0.0;
+	int n = static_cast<int> (kRate);
+	renderProbe (dsp, n, [&] (float l, float r) {
+		peakL = std::max (peakL, (double) std::fabs (l));
+		peakR = std::max (peakR, (double) std::fabs (r));
+		sumSq += 0.5 * (l * l + r * r);
+	});
+	const double peakDb = dbfs (std::max (peakL, peakR));
+	std::printf ("      default patch, middle C: peak %.2f dBFS (L %.2f, R %.2f), RMS %.2f dBFS\n",
+	             peakDb, dbfs (peakL), dbfs (peakR), dbfs (std::sqrt (sumSq / n)));
+	check (peakDb > -14.0 && peakDb < -1.0, "default patch: plays, peak between -14 and -1 dBFS");
+	check (peakL > 0.01 && peakR > 0.01, "default patch: both channels sound (pan 1 and pan 2)");
+
+	dsp.noteOff (60);
+	// ES2's decay is 900 ms to -60 dB; after 3 s both are far below that.
+	renderProbe (dsp, static_cast<int> (3.0 * kRate), [] (float, float) {});
+	double tail = 0.0;
+	renderProbe (dsp, 4800, [&] (float l, float r) { tail = std::max ({tail, (double) std::fabs (l), (double) std::fabs (r)}); });
+	check (tail < 1.0e-4, "default patch: key up decays to silence");
+}
+
+//------------------------------------------------------------------------
+void testPitch ()
+{
+	MinisonicDsp dsp;
+	dsp.setSampleRate (kRate);
+	dsp.reset ();
+
+	dsp.noteOn (60);
+	const double c4 = measureHz (dsp, kJackOsc1Out1, 0.5);
+	std::printf ("      OSC1 at middle C: %.3f Hz\n", c4);
+	check (std::fabs (c4 - 261.626) < 0.3, "OSC1 plays middle C from KBD CV1 at the default FREQ");
+
+	dsp.noteOn (72);
+	const double c5 = measureHz (dsp, kJackOsc1Out1, 0.5);
+	check (std::fabs (c5 - 523.251) < 0.6, "an octave up the keyboard is an octave up OSC1");
+
+	// NEGATIVE CONTROL: the same measurement on a different note must not
+	// pass the middle-C test. A guard that never failed is a guess.
+	dsp.noteOn (61);
+	const double cs4 = measureHz (dsp, kJackOsc1Out1, 0.5);
+	check (!(std::fabs (cs4 - 261.626) < 0.3), "negative control: C#4 is NOT reported as middle C");
+
+	const double osc2 = measureHz (dsp, kJackOsc2Out2, 0.5);
+	check (std::fabs (osc2 - 261.626 * std::pow (2.0, 1.0 / 12.0) / 2.0) < 0.3, "OSC2 defaults an octave below OSC1");
+
+	// SPAN 0.5: an octave of keys is half an octave of pitch.
+	setPlain (dsp, kKbdSpan, 0.5);
+	dsp.noteOn (72);
+	renderProbe (dsp, 2000, [] (float, float) {});
+	const double half = measureHz (dsp, kJackOsc1Out1, 0.5);
+	check (std::fabs (half - 261.626 * std::sqrt (2.0)) < 0.5, "SPAN 0.5 halves the keyboard's octave");
+	setPlain (dsp, kKbdSpan, 1.0);
+
+	// TUNE +12 st: an octave up.
+	setPlain (dsp, kKbdTune, 12.0);
+	dsp.noteOn (60);
+	renderProbe (dsp, 2000, [] (float, float) {});
+	const double up = measureHz (dsp, kJackOsc1Out1, 0.5);
+	check (std::fabs (up - 523.251) < 0.6, "TUNE +12 st moves the keyboard up an octave");
+}
+
+//------------------------------------------------------------------------
+void testNoInternalRouting ()
+{
+	MinisonicDsp dsp;
+	dsp.setSampleRate (kRate);
+	unplugAll (dsp);
+	dsp.reset ();
+	dsp.noteOn (60);
+	setPlain (dsp, kEs1Hold, 1.0);
+	double peak = 0.0;
+	renderProbe (dsp, 9600, [&] (float l, float r) { peak = std::max ({peak, (double) std::fabs (l), (double) std::fabs (r)}); });
+	check (peak == 0.0, "nothing patched: silence with a key held and HOLD on (no internal routing)");
+
+	// One cable from OSC1 straight to PAN 1 is enough to hear it.
+	dsp.setPatch (kJackPan1, kJackOsc1Out1);
+	peak = 0.0;
+	renderProbe (dsp, 9600, [&] (float l, float r) { peak = std::max ({peak, (double) std::fabs (l), (double) std::fabs (r)}); });
+	check (peak > 0.1, "one cable OSC1 OUT1 -> PAN1 sounds");
+}
+
+//------------------------------------------------------------------------
+void testMultRingSync ()
+{
+	MinisonicDsp dsp;
+	dsp.setSampleRate (kRate);
+	unplugAll (dsp);
+	dsp.reset ();
+
+	// MULT: OSC1 OUT2 into mult 1; mults 3 and 4 carry it.
+	dsp.setPatch (kJackMult1, kJackOsc1Out2);
+	bool same = true;
+	renderProbe (dsp, 1000, [&] (float, float) {
+		same = same && dsp.jackValue (kJackMult3) == dsp.jackValue (kJackOsc1Out2)
+		            && dsp.jackValue (kJackMult4) == dsp.jackValue (kJackOsc1Out2);
+	});
+	check (same, "MULT: an output into one mult jack appears on the others");
+
+	dsp.setPatch (kJackMult2, kJackMult1);
+	check (dsp.patchSource (kJackMult2) == kJackNone, "MULT: a mult jack cannot be fed from another mult jack");
+
+	// RING: square x itself = sig^2 * ring level, a constant away from the
+	// band-limited edges.
+	dsp.setPatch (kJackRingA, kJackMult3);
+	dsp.setPatch (kJackRingB, kJackMult4);
+	renderProbe (dsp, 1000, [] (float, float) {});
+	const double expect = 0.8 * 0.8 * 0.8;
+	int near = 0, n = 2000;
+	renderProbe (dsp, n, [&] (float, float) { near += std::fabs (dsp.jackValue (kJackRingOut) - expect) < 1e-6; });
+	check (near > n * 9 / 10, "RING: A x B x level (square times itself is a constant)");
+
+	// SYNC: OSC2 hard-synced to OSC1 runs at OSC1's frequency.
+	dsp.setPatch (kJackOsc2Sync, kJackOsc1Out2);
+	setPlain (dsp, kOsc2SyncLev, 100.0);
+	setPlain (dsp, kOsc1Freq, 220.0);
+	setPlain (dsp, kOsc2Freq, 370.0);
+	dsp.reset ();
+	renderProbe (dsp, 4800, [] (float, float) {});
+	const double synced = measureHz (dsp, kJackOsc2Out1, 0.5);
+	std::printf ("      OSC2 (370 Hz) hard-synced to OSC1 (220 Hz): fundamental period at %.2f Hz\n", synced);
+	// Rising zero crossings of a synced saw: one at the reset each cycle
+	// plus one mid-ramp, so the count is a multiple of 220.
+	check (std::fabs (std::fmod (synced + 1.0, 220.0) - 1.0) < 1.0, "SYNC 100 %: OSC2 locks to OSC1's period");
+}
+
+//------------------------------------------------------------------------
+void testEnvelopes ()
+{
+	MinisonicDsp dsp;
+	dsp.setSampleRate (kRate);
+	dsp.reset ();
+	setPlain (dsp, kEs1Attack, 100.0);
+	setPlain (dsp, kEs1Decay, 1000.0);
+
+	// HOLD opens ES1 without a key.
+	setPlain (dsp, kEs1Hold, 1.0);
+	int reached = -1;
+	for (int i = 0; i < kRate && reached < 0; ++i)
+	{
+		float l, r;
+		dsp.render (&l, &r, 1);
+		if (dsp.envelope (0) >= 1.0) reached = i;
+	}
+	std::printf ("      ES1 attack 100 ms: reached full scale after %.1f ms\n", reached * 1000.0 / kRate);
+	check (reached > 0 && std::fabs (reached * 1000.0 / kRate - 100.0) < 2.0, "ES1: ATT is the time to full scale (HOLD as gate)");
+	check (dsp.envelope (1) == 0.0, "HOLD does not open ES2");
+
+	setPlain (dsp, kEs1Hold, 0.0);
+	renderProbe (dsp, static_cast<int> (kRate), [] (float, float) {});
+	check (std::fabs (dbfs (dsp.envelope (0)) + 60.0) < 0.5, "ES1: DECAY is the time to fall 60 dB");
+
+	// +E and -E follow ES1, scaled by their levels (50 % = 2.5 V).
+	setPlain (dsp, kEs1Trig, 1.0);
+	renderProbe (dsp, static_cast<int> (0.2 * kRate), [] (float, float) {});
+	check (std::fabs (dsp.jackValue (kJackEnvPlus) - 2.5) < 1e-6 && std::fabs (dsp.jackValue (kJackEnvMinus) + 2.5) < 1e-6,
+	       "ENV: +E and -E are ES1 at +-level (TRIG button as gate)");
+	check (lampBrightness (1.0) == 1.0 && lampBrightness (0.0) == 0.0, "lamp brightness: 0 and 1 at the ends");
+}
+
+//------------------------------------------------------------------------
+void testRobustness ()
+{
+	MinisonicDsp dsp;
+	dsp.setSampleRate (kRate);
+	dsp.reset ();
+
+	dsp.render (nullptr, nullptr, 64);
+	float l = 0.f, r = 0.f;
+	dsp.render (&l, &r, 0);
+	check (true, "zero frames and null buffers do not crash");
+
+	// The nastiest feedback: filter into itself at full resonance, swept
+	// at audio rate by its own output, with noise in the mult.
+	dsp.setPatch (kJackMult1, kJackFilterOut);
+	dsp.setPatch (kJackFilterIn, kJackMult2);
+	dsp.setPatch (kJackFilterCv2, kJackMult3);
+	dsp.setPatch (kJackMult4, kJackNoise);
+	dsp.setPatch (kJackPan1, kJackFilterOut);
+	setPlain (dsp, kFilterResp, 100.0);
+	setPlain (dsp, kFilterLevel, 100.0);
+	setPlain (dsp, kFilterFreq, 20000.0);
+	bool finiteOk = true;
+	double peak = 0.0;
+	renderProbe (dsp, static_cast<int> (2 * kRate), [&] (float a, float b) {
+		finiteOk = finiteOk && std::isfinite (a) && std::isfinite (b);
+		peak = std::max ({peak, (double) std::fabs (a), (double) std::fabs (b)});
+	});
+	std::printf ("      self-modulating resonant filter feedback: peak %.2f dBFS\n", dbfs (peak));
+	check (finiteOk && peak < 20.0, "feedback patch at full resonance stays finite and bounded");
+
+	// THE SMOOTHER: a 48 dB jump in output level never moves the gain more
+	// than ~1 % of the jump per sample.
+	MinisonicDsp g;
+	g.setSampleRate (kRate);
+	unplugAll (g);
+	g.setPatch (kJackPan1, kJackKbdTrig1);   // a constant 1 into pan 1
+	setPlain (g, kPan1, -100.0);
+	g.noteOn (60);
+	setPlain (g, kOutputLevel, -48.0);
+	g.reset ();
+	setPlain (g, kOutputLevel, 0.0);
+	double prev = -1.0, maxStep = 0.0;
+	renderProbe (g, 4800, [&] (float a, float) {
+		if (prev >= 0.0) maxStep = std::max (maxStep, std::fabs (a - prev));
+		prev = a;
+	});
+	std::printf ("      output level 0 -> 1 jump: largest step %.4f per sample\n", maxStep);
+	check (maxStep < 0.01, "knob smoothing: no step larger than 1 % per sample");
+}
+
+} // anonymous namespace
+
+//------------------------------------------------------------------------
+int main ()
+{
+	testParamTable ();
+	testDefaultPatchSound ();
+	testPitch ();
+	testNoInternalRouting ();
+	testMultRingSync ();
+	testEnvelopes ();
+	testRobustness ();
+	std::printf ("\n%s: %d failure(s)\n", gFailures ? "FAILED" : "ALL PASSED", gFailures);
+	return gFailures;
+}

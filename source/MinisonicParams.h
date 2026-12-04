@@ -1,0 +1,322 @@
+//------------------------------------------------------------------------
+// Minisonic - parameter table and the patch-bay jack list
+//
+// SDK-FREE ON PURPOSE, like MinisonicDsp: the tests compile this with a
+// plain c++ and no VST3 headers, so ParamID is our own uint32_t here (it is
+// the same type as Steinberg::Vst::ParamID).
+//
+// THREE RANGES PER PARAMETER: normalised (0..1, what the host stores),
+// plain (what the user sees) and internal (what the DSP is handed), via
+// toInternal(). The DSP never sees a plain value.
+//
+// THE PATCH IS PARAMETERS TOO. Every jack that RECEIVES a cable - the 16
+// module inputs and the 4 mult jacks - is one Enum parameter whose value is
+// the jack it is plugged into (0 = nothing). So the patch is saved with the
+// project, travels controller -> processor through the normal parameter
+// queue (no messages, which a host may never deliver), and undo works in
+// hosts that undo parameter edits. They are NOT automatable.
+//------------------------------------------------------------------------
+
+#pragma once
+
+#include <cmath>
+#include <cstdint>
+
+namespace Minisonic {
+
+using ParamID = uint32_t;
+
+//------------------------------------------------------------------------
+// THE JACKS
+//
+// Every socket on the patch panel, in one list. The numbers are stored in
+// projects (as patch-parameter positions), so APPEND, NEVER INSERT - exactly
+// like the parameter ids.
+//
+// Kinds: an OUTPUT drives cables, an INPUT takes one, and a MULT jack is
+// either - the four mult jacks are one node, so a cable from an output into
+// any mult jack appears on the other three.
+//------------------------------------------------------------------------
+enum Jack : int
+{
+	kJackNone = 0,
+
+	// ---- outputs (sources), 1..17 ----
+	kJackKbdCv1,
+	kJackKbdCv2,
+	kJackKbdCv3,
+	kJackKbdTrig1,
+	kJackKbdTrig2,
+	kJackOsc1Out1,
+	kJackOsc1Out2,
+	kJackOsc2Out1,
+	kJackOsc2Out2,
+	kJackNoise,
+	kJackExtIn,
+	kJackRingOut,
+	kJackEnvPlus,
+	kJackEnvMinus,
+	kJackFilterOut,
+	kJackEs1Out,
+	kJackEs2Out,
+
+	// ---- the mult, 18..21 ----
+	kJackMult1,
+	kJackMult2,
+	kJackMult3,
+	kJackMult4,
+
+	// ---- inputs, 22..37 ----
+	kJackOsc1Cv1,
+	kJackOsc1Cv2,
+	kJackOsc2Cv1,
+	kJackOsc2Cv2,
+	kJackOsc2Sync,
+	kJackRingA,
+	kJackRingB,
+	kJackFilterIn,
+	kJackFilterCv1,
+	kJackFilterCv2,
+	kJackEs1Trig,
+	kJackEs1In,
+	kJackEs2Trig,
+	kJackEs2In,
+	kJackPan1,
+	kJackPan2,
+
+	kNumJacks
+};
+
+constexpr int kFirstOutputJack = kJackKbdCv1;
+constexpr int kLastOutputJack  = kJackEs2Out;
+constexpr int kFirstMultJack   = kJackMult1;
+constexpr int kLastMultJack    = kJackMult4;
+constexpr int kFirstInputJack  = kJackOsc1Cv1;
+constexpr int kLastInputJack   = kJackPan2;
+constexpr int kNumMultJacks    = kLastMultJack - kFirstMultJack + 1;
+constexpr int kNumInputJacks   = kLastInputJack - kFirstInputJack + 1;
+
+inline bool isOutputJack (int j) { return j >= kFirstOutputJack && j <= kLastOutputJack; }
+inline bool isMultJack (int j)   { return j >= kFirstMultJack && j <= kLastMultJack; }
+inline bool isInputJack (int j)  { return j >= kFirstInputJack && j <= kLastInputJack; }
+
+/** The label printed under the jack, and the name a host shows in a patch
+    parameter's value ("OSC1 OUT1"). */
+const char* jackName (int jack);
+
+/** A jack that can be the far end of a patch parameter: an output, or a
+    mult jack. Position n of every patch parameter is source jack n. */
+constexpr int kNumSourcePositions = kLastMultJack + 1;   // 0 (none) .. 21
+
+//------------------------------------------------------------------------
+// THE PARAMETER IDS.  APPEND, NEVER INSERT.
+//
+// A parameter added in the middle renumbers every id after it, and a project
+// saved by an older build then loads its values into the wrong parameters,
+// quietly. New ones go immediately before kNumParams; a parameter no longer
+// wanted stays in place, hidden.
+//------------------------------------------------------------------------
+enum Param : ParamID
+{
+	kOutputLevel = 0,      // PHONES - the scaffold's output trim, kept at id 0
+
+	kKbdPort,
+	kKbdTune,
+	kKbdSpan,
+
+	kOsc1Freq,
+	kOsc1Mod,
+	kOsc1Sig,
+	kOsc2SyncLev,
+	kOsc2Freq,
+	kOsc2Mod,
+	kOsc2Sig,
+
+	kNoiseLevel,
+	kRingLevel,
+
+	kFilterFreq,
+	kFilterResp,
+	kFilterLevel,
+
+	kEnvPlus,
+	kEnvMinus,
+
+	kEs1Attack,
+	kEs1Decay,
+	kEs1Level,
+	kEs2Attack,
+	kEs2Decay,
+	kEs2Level,
+
+	kPan1,
+	kPan2,
+
+	kEs1Hold,
+	kEs1Trig,
+
+	// ---- the patch: one per receiving jack, in jack order ----
+	kPatchOsc1Cv1,
+	kPatchOsc1Cv2,
+	kPatchOsc2Cv1,
+	kPatchOsc2Cv2,
+	kPatchOsc2Sync,
+	kPatchRingA,
+	kPatchRingB,
+	kPatchFilterIn,
+	kPatchFilterCv1,
+	kPatchFilterCv2,
+	kPatchEs1Trig,
+	kPatchEs1In,
+	kPatchEs2Trig,
+	kPatchEs2In,
+	kPatchPan1,
+	kPatchPan2,
+	kPatchMult1,
+	kPatchMult2,
+	kPatchMult3,
+	kPatchMult4,
+
+	kNumParams,
+
+	/** Standard VST3 bypass. 1000, FAR PAST THE END OF THE TABLE: kParams
+	    is indexed by id, and every id is range-checked (paramDef) first. */
+	kBypass = 1000,
+
+	/** READ-ONLY OUTPUTS for the two ES lamps: each envelope's level right
+	    now, 0..1. Hidden, not in the table, not saved. A message from
+	    process() is silently dropped by the host's connection proxy;
+	    outputParameterChanges is the route that arrives. */
+	kEs1Live = 1001,
+	kEs2Live = 1002
+};
+
+constexpr int kParamCount = static_cast<int> (kNumParams);
+constexpr int kFirstPatchParam = kPatchOsc1Cv1;
+constexpr int kNumPatchParams  = kNumInputJacks + kNumMultJacks;
+static_assert (kNumParams - kFirstPatchParam == kNumPatchParams, "one patch parameter per receiving jack");
+
+/** The patch parameter that belongs to a receiving jack (an input or a
+    mult jack), or -1. */
+inline int patchParamOfJack (int jack)
+{
+	if (isInputJack (jack))
+		return kFirstPatchParam + (jack - kFirstInputJack);
+	if (isMultJack (jack))
+		return kFirstPatchParam + kNumInputJacks + (jack - kFirstMultJack);
+	return -1;
+}
+
+/** The receiving jack a patch parameter belongs to. */
+inline int jackOfPatchParam (ParamID id)
+{
+	const int i = static_cast<int> (id) - kFirstPatchParam;
+	if (i < 0 || i >= kNumPatchParams)
+		return kJackNone;
+	return (i < kNumInputJacks) ? kFirstInputJack + i : kFirstMultJack + (i - kNumInputJacks);
+}
+
+inline bool isPatchParam (ParamID id)
+{
+	return id >= static_cast<ParamID> (kFirstPatchParam) && id < static_cast<ParamID> (kNumParams);
+}
+
+//------------------------------------------------------------------------
+enum class ParamType
+{
+	Float,   // linear plain <-> internal
+	Log,     // logarithmic; both ends > 0
+	Bool,
+	Enum     // stepCount + 1 named positions
+};
+
+struct ParamDef
+{
+	ParamID     id;
+	const char* title;          // shown by the host - NEVER null
+	const char* units;          // likewise
+	ParamType   type;
+	double      plainMin;
+	double      plainMax;
+	double      plainDefault;
+	double      internalMin;
+	double      internalMax;
+	int         stepCount;      // 0 = continuous
+
+	double toPlain (double normalized) const
+	{
+		if (type == ParamType::Log)
+			return plainMin * std::pow (plainMax / plainMin, normalized);
+		const double v = plainMin + normalized * (plainMax - plainMin);
+		if (type == ParamType::Enum || type == ParamType::Bool)
+			return std::floor (v + 0.5);
+		return v;
+	}
+
+	double toNormalized (double plain) const
+	{
+		if (type == ParamType::Log)
+		{
+			if (plain <= plainMin) return 0.0;
+			if (plain >= plainMax) return 1.0;
+			return std::log (plain / plainMin) / std::log (plainMax / plainMin);
+		}
+		if (plainMax == plainMin)
+			return 0.0;
+		const double n = (plain - plainMin) / (plainMax - plainMin);
+		return n < 0.0 ? 0.0 : (n > 1.0 ? 1.0 : n);
+	}
+
+	double toInternal (double normalized) const
+	{
+		if (type == ParamType::Bool)
+			return (normalized < 0.5) ? 0.0 : 1.0;
+		if (type == ParamType::Log)
+			return internalMin * std::pow (internalMax / internalMin, normalized);
+		const double v = internalMin + normalized * (internalMax - internalMin);
+		if (type == ParamType::Enum)
+			return std::floor (v + 0.5);
+		return v;
+	}
+
+	double defaultNormalized () const { return toNormalized (plainDefault); }
+};
+
+extern const ParamDef kParams[kNumParams];
+
+inline bool isTableParam (ParamID id) { return id < static_cast<ParamID> (kNumParams); }
+
+/** THE ONLY PLACE kParams IS INDEXED. Anything outside the table gets
+    entry 0 rather than a read off the end. */
+inline const ParamDef& paramDef (ParamID id)
+{
+	return kParams[isTableParam (id) ? id : 0];
+}
+
+/** A patch parameter's normalised value for a source jack, and back. */
+inline double patchNormalized (int sourceJack)
+{
+	return static_cast<double> (sourceJack) / static_cast<double> (kNumSourcePositions - 1);
+}
+inline int patchSourceOf (double normalized)
+{
+	const int s = static_cast<int> (std::floor (normalized * (kNumSourcePositions - 1) + 0.5));
+	return (s < 0) ? 0 : (s >= kNumSourcePositions ? kNumSourcePositions - 1 : s);
+}
+
+/** Enum position names, for the controller's toString and the panel. */
+const char* enumName (ParamID id, int position);
+
+//------------------------------------------------------------------------
+// THE DEFAULT PATCH: what makes sound out of the box. Also used by the
+// tests and by the panel's "default patch" reset.
+//------------------------------------------------------------------------
+struct Cable { int from; int to; };   // from = source jack, to = receiving jack
+
+extern const Cable kDefaultPatch[];
+extern const int   kDefaultPatchCount;
+
+/** The default source of a receiving jack under kDefaultPatch (0 = none). */
+int defaultSourceOf (int receivingJack);
+
+} // namespace Minisonic

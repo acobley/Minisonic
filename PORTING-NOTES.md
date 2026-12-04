@@ -1,0 +1,170 @@
+# Minisonic — project notes
+
+A patchable monophonic VST3 + AUv2 synthesiser based on the Minisonic 2
+(G.D. Shaw, *Practical Electronics*, 1975), written from scratch on the
+`../vst3-port-template` scaffold. Not an emulation of the circuit: the same
+modules, wired the way Andy's own unit was — a right-hand patch panel with a
+jack for every module input and output and **no internal routing**.
+
+![The editor, default patch](docs/editor.png)
+
+| Date | What |
+|---|---|
+| 4 Dec 2026 | 0.1.0.0: scaffold, DSP, patch panel editor, Windows CMake + Actions workflow. Built and validated on the Mac (VST3 validator 47/47, `auval` passes). Local git only, no remote yet |
+
+## The decisions
+
+| Decision | Chosen | Why |
+|---|---|---|
+| Effect or instrument | **Instrument** — `PlugType::kInstrumentSynth`, AU `aumu`, event input (16 ch, all listened to) | It is a synthesiser |
+| Bus layout | **0 in / 2 out** | Said identically in `initialize`, `setBusArrangements` and the single `SupportedNumChannels` entry in `resource/au-info.plist`. So **EXT IN carries silence** for now (see Not done yet) |
+| Name and codes | `Minisonic` / `MnSo` / `AECo` | `MnSo` checked against FTrn, MLud, FDrm, SmDr, SDub, Prj6, WVnl, VoPr, SiSy, SpyB, VcFl, MyPl — no clash |
+| Editor | **Now**, with the plug-in | The patch panel *is* the instrument; nothing can be played without cables |
+| Folder | `~/DXi-DEv/Minisonic` (not `-VSTi`) | The folder already existed with `docs/` in it |
+| SDK | In-tree `external/` (copied from VocalProcessor's checkout, same pins: VST3 SDK v3.8.1_build_84, AudioUnitSDK-1.1.0) | Self-contained; a copy saved the 250 MB clone |
+
+## Permanent identity — never change once a build ships
+
+| What | Value |
+|---|---|
+| Processor UID | `0x553BA440, 0x716D5B76, 0xE965D528, 0xC9EE8D9C` |
+| Controller UID | `0x4E19ED63, 0xF7C94151, 0x17798A5D, 0xBF8357E0` |
+| AU type / subtype / manufacturer | `aumu` / `MnSo` / `AECo` |
+| VST3 bundle id | `audio.minisonic.vst3` |
+| AU bundle id | `audio.minisonic.audiounit` |
+| Vendor | `AE Cobley`; AU name `AE Cobley: Minisonic` |
+
+**Parameter ids and jack numbers are permanent too** — append, never insert.
+Jack numbers are stored in projects (as patch-parameter positions).
+
+## Modules and conventions
+
+CVs are in **octaves** ("volts" at 1 V/oct). Audio is nominally ±1. Gates
+are 0/1 and are read through a Schmitt trigger (high above 0.5, low below
+0.25), so any signal can trigger an ES.
+
+| Module | Controls | Jacks | Notes |
+|---|---|---|---|
+| Keyboard | PORT (glide, 1 ms = off … 5 s), TUNE (±12 st), SPAN (0–2×) | CV1–3 out (same CV), TRIG1–2 out (same gate) | Mono, last-note priority, **single trigger** (legato does not retrigger), CV holds on release. 0 V = middle C |
+| OSC 1, OSC 2 | FREQ (8 Hz–8 kHz, log), MOD (CV2 depth), SIG (level) | CV1 (unattenuated), CV2 (× MOD), OUT1 = **sawtooth**, OUT2 = **square**; OSC2 also SYNC in | polyBLEP. Default FREQ = middle C (OSC1) and an octave below (OSC2), so keyboard CV1 plays in tune |
+| SYNC LEV | 0–100 % | — | On a rising edge at OSC2 SYNC, OSC2's phase is multiplied by (1 − level): 100 % is hard sync |
+| Noise | level | NOISE out | White (xorshift) |
+| Ring | level | A, B in, OUT | A × B × level |
+| Filter | FREQ (20 Hz–20 kHz), RESP, LEV | IN, CV1, CV2 (both unattenuated 1 V/oct), OUT | TPT state-variable low-pass (stable under audio-rate FM), damping 2 → 0.04, band state soft-limited |
+| ENV | +E LEV, −E LEV (0–5 V) | +E, −E out | ES1's envelope, and its inverse |
+| ES/VCA 1, 2 | ATT, DECAY (1 ms–10 s), LEV | TRIG, IN, OUT | AR: RC charge toward 1.3 cut at 1 (ATT = time to full), DECAY = time to −60 dB after the gate falls. Red lamp shows the envelope |
+| ES.1 MANUAL | HOLD (latching), TRIG (momentary) | — | OR'd with ES1's TRIG input |
+| Mult | — | 4 jacks, one node | An output into any mult jack appears on all four (several outputs sum) |
+| Pan 1, 2 / Phones | PAN (equal power), PHONES (−48…+6 dB) | PAN.1, PAN.2 in | The only way to the plug-in's output |
+
+**Evaluation order**: each sample the modules run keyboard → noise → ES
+envelopes → ENV → oscillators → ring → filter → VCAs → pans. A cable that
+runs backwards in that order is a one-sample delay; that is what makes
+feedback patches defined.
+
+**Rails**: ring, filter and VCA outputs pass untouched up to ±2 and then
+saturate smoothly toward ±4, so runaway feedback (filter into itself at full
+resonance, ring out into ring A) stops like hardware at its rails. Measured
+worst case in the tests: +9.7 dBFS out of a deliberately vicious patch.
+
+### The default patch (sound out of the box)
+
+```
+KBD CV1 → OSC1 CV1      KBD CV2 → OSC2 CV1      KBD CV3 → FILTER CV1
+OSC1 OUT1 (saw) → FILTER IN → FILTER OUT → ES1 IN → ES1 OUT → PAN.1
+OSC2 OUT2 (square, octave down) → ES2 IN → ES2 OUT → PAN.2
+ENV +E → FILTER CV2      KBD TRIG1 → ES1 TRIG      KBD TRIG2 → ES2 TRIG
+```
+
+**Measured level**: middle C held, peak **−4.4 dBFS** (L −4.4, R −6.3), RMS
+−11.4 dBFS (`tests/run-tests.sh`).
+
+## How the patch is stored
+
+Every jack that **receives** a cable (16 inputs + 4 mult jacks) is one Enum
+parameter (`kPatch…`, ids 28–47) whose position is the source jack (0 =
+nothing). So the patch is saved with the project, reaches the processor
+through the normal parameter queue (no messages, which a host may never
+deliver), and hosts that undo parameter edits undo cables. They are
+`kIsList`, **not automatable**. One plug per jack is enforced by the panel
+(as on the hardware: use the mult to feed two inputs); the DSP itself would
+accept fan-out set from a host's generic editor.
+
+The ES lamps are hidden read-only output parameters (`kEs1Live`,
+`kEs2Live`, 1001/1002), published ≤ 30 times a second — a message from
+`process()` is silently dropped by the host's proxy.
+
+## The editor
+
+1640 × 500, paths and fills only, all lettering Andy's 70s sci-fi face
+(`SciFiLettering.h`, lifted from R2Synth). Layout in `MinisonicLayout.h`
+(SDK-free), views in `MinisonicPanel.{h,cpp}`.
+
+- Knobs: drag up/right, shift = fine, double-click = default, scroll wheel.
+- Cables: drag from an empty jack to another to patch; drag a plugged end to
+  move it, drop it anywhere else to unplug. Only legal free jacks light up.
+- The line at the bottom left reads out the last control touched or cable
+  made.
+- `tools/render-editor/build.sh [out-dir]` draws the real editor (same
+  `buildViews()`) into PNGs offscreen on the Mac — `docs/editor.png` came from
+  it. Needs a Release build first.
+
+## Deliberate omissions, and the trap each one guards
+
+- **No `getProcessContextRequirements`**: nothing reads tempo. Opt-in since
+  3.7; without it tempo is silently 120. Comment in `MinisonicProcessor.h`.
+- **No processor ↔ controller messages**: everything is a parameter. See
+  `MinisonicIDs.h`.
+- **Tail is infinite** (`kInfiniteTail`): a patch can drone with no key, so a
+  host must not stop calling `process()`. Silence flags are set only when
+  bypassed.
+- **`editorDestroyed` compares upcast pointers** — `dynamic_cast` returns null
+  inside `~EditorView()`.
+- **`setState` resets to defaults first** (both sides) so a short stream
+  never inherits the previous project's cables. The momentary TRIG button is
+  never restored held.
+- `kBypass` is 1000; every id is range-checked before indexing (`paramDef`).
+- 64-bit hosts handled through a float scratch sized in `setupProcessing`.
+
+## Not done yet
+
+- **EXT IN** is silent: it needs an aux stereo input bus **and** a 2-in entry in
+  `au-info.plist`, changed together, then auval again.
+- Hard sync has no band-limiting at the reset (polyBLEP only on the waveform's
+  own edges), so high sync ratios alias.
+- No presets, no velocity.
+- Oscillator waveforms (saw on OUT1, square on OUT2) are a design choice; the
+  article's Fig. 10 routing was not re-checked against the scan for this.
+
+## Verification run (4 Dec 2026, on the Mac)
+
+```sh
+tests/run-tests.sh                                   # 37 checks, all pass
+./setup-xcode.sh --no-open
+cmake --build build --config Release --target Minisonic      # validator: 47 passed, 0 failed
+cmake --build build --config Release --target Minisonic-au
+auval -v aumu MnSo AECo                              # AU VALIDATION SUCCEEDED
+ctest --test-dir build -C Release                    # 1/1 passed
+tools/render-editor/build.sh docs                    # editor.png
+```
+
+The binary is universal (`lipo -archs` → x86_64 arm64).
+
+## Windows
+
+The CMake is VocalProcessor's cross-platform version with the identity and
+test sources changed; `.github/workflows/build.yml` builds macOS and Windows
+and runs `ctest` on both, and uploads `Minisonic-windows-vst3`.
+
+- Static CRT (`SMTG_USE_STATIC_CRT`, `CMAKE_MSVC_RUNTIME_LIBRARY`) — no VC++
+  redistributable needed on the test PC.
+- `PORT_PLUGIN_LINK` off on Windows (the SDK's symlink needs admin).
+- No `/arch:AVX*` anywhere.
+- `/fp:precise` on our targets (and `-fno-finite-math-only` on the Mac) so the
+  DSP's NaN guards survive the SDK's fast-math.
+- `setup-vs.bat` configures an x64 Visual Studio build in `build\`.
+
+**Not yet run**: there is no GitHub remote. The first push will be the first
+Windows build; check the artifact path (`build/VST3/Release/*.vst3`) in its
+log. Install by copying the whole `Minisonic.vst3` folder to
+`C:\Program Files\Common Files\VST3` (Unblock the zip first).
