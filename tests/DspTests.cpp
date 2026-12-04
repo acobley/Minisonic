@@ -343,6 +343,46 @@ void testFilterIn2 ()
 }
 
 //------------------------------------------------------------------------
+/** EXT IN: the plug-in's side-chain input appears on the jack, sample for
+    sample, and reaches the output only through a cable. */
+void testExtIn ()
+{
+	MinisonicDsp dsp;
+	dsp.setSampleRate (kRate);
+	unplugAll (dsp);
+	dsp.reset ();
+
+	const int n = 256;
+	std::vector<float> ext (n), l (n), r (n);
+	for (int i = 0; i < n; ++i)
+		ext[i] = static_cast<float> (0.5 * std::sin (2.0 * kPi * 1000.0 * i / kRate));
+
+	// Unpatched: the input is on the jack, and the output is silent.
+	bool onJack = true;
+	double peak = 0.0;
+	for (int i = 0; i < n; ++i)
+	{
+		dsp.render (&l[i], &r[i], 1, &ext[i]);
+		onJack = onJack && dsp.jackValue (kJackExtIn) == static_cast<double> (ext[i]);
+		peak = std::max ({peak, (double) std::fabs (l[i]), (double) std::fabs (r[i])});
+	}
+	check (onJack, "EXT IN: the audio input appears on the jack, sample for sample");
+	check (peak == 0.0, "EXT IN: unpatched, it never reaches the output");
+
+	// EXT IN -> PAN1 (centre): heard at the output.
+	dsp.setPatch (kJackPan1, kJackExtIn);
+	dsp.render (l.data (), r.data (), n, ext.data ());
+	peak = 0.0;
+	for (int i = 0; i < n; ++i)
+		peak = std::max (peak, (double) std::fabs (l[i]));
+	check (peak > 0.2, "EXT IN -> PAN1 is heard");
+
+	// No input buffer: the jack reads 0.
+	dsp.render (l.data (), r.data (), n);
+	check (dsp.jackValue (kJackExtIn) == 0.0, "EXT IN: no input bus reads 0");
+}
+
+//------------------------------------------------------------------------
 void testMultRingSync ()
 {
 	MinisonicDsp dsp;
@@ -484,6 +524,7 @@ int main ()
 	testNoInternalRouting ();
 	testMultRingSync ();
 	testFilterIn2 ();
+	testExtIn ();
 	testEnvelopes ();
 	testRobustness ();
 	std::printf ("\n%s: %d failure(s)\n", gFailures ? "FAILED" : "ALL PASSED", gFailures);

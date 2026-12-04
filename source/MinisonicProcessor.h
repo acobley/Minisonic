@@ -95,6 +95,10 @@ private:
 	/** The 32-bit scratch the DSP renders into, sized in setupProcessing
 	    and never on the audio thread. */
 	std::vector<float> mScratch;
+	/** The Ext In bus, mixed to mono, for the whole block (EXT IN jack). */
+	std::vector<float> mExtScratch;
+	/** Mix the Ext In bus into mExtScratch; false if there is none. */
+	bool readExtInput (Steinberg::Vst::ProcessData& data);
 };
 
 } // namespace Minisonic

@@ -16,13 +16,14 @@ jack for every module input and output and **no internal routing**.
 | 4 Dec 2026 | **FILTER IN2** (Andy): a second filter audio input, summed with IN1 (now labelled IN1). Jack 38 (`kJackFilterIn2`) and patch parameter id 49 (`kPatchFilterIn2`), both appended; late inputs are handled by `isLateInputJack` / `kFirstLatePatchParam` |
 | 4 Dec 2026 | **Patch panel moved under the controls** (Andy: too wide). Editor 1640 × 500 → 1230 × 710; jack groups in a 4 × 3 grid; cables never hang below the panel; group titles drawn over cables |
 | 4 Dec 2026 | **Patch panel follows the controls** (Andy): two rows, each jack group under its own module (keyboard + mult, OSC.1/2, noise/ring/filter/ENV, ES/VCA.1/2, output). Editor now 1230 × 660. **ES.1 MANUAL** (HOLD, TRIG) moved out of the patch panel to a small box between ES/VCA.1 and ES/VCA.2 |
+| 4 Dec 2026 | **EXT IN works** (Andy): an "Ext In" aux/side-chain audio input (stereo or mono, summed to mono) feeds the EXT IN jack. auval reports [2, 2] [1, 2] and passes; VST3 validator 47/47 |
 
 ## The decisions
 
 | Decision | Chosen | Why |
 |---|---|---|
 | Effect or instrument | **Instrument** — `PlugType::kInstrumentSynth`, AU `aumu`, event input (16 ch, all listened to) | It is a synthesiser |
-| Bus layout | **0 in / 2 out** | Said identically in `initialize`, `setBusArrangements` and the single `SupportedNumChannels` entry in `resource/au-info.plist`. So **EXT IN carries silence** for now (see Not done yet) |
+| Bus layout | **Ext In (aux, stereo or mono) / 2 out** | Said identically in `initialize`, `setBusArrangements` and the two `SupportedNumChannels` entries (2/2, 1/2) in `resource/au-info.plist`. The input is an **aux (side-chain) bus, not default-active**, mixed to mono onto the EXT IN jack; unconnected it reads 0. Added 4 Dec 2026 (Andy) |
 | Name and codes | `Minisonic` / `MnSo` / `AECo` | `MnSo` checked against FTrn, MLud, FDrm, SmDr, SDub, Prj6, WVnl, VoPr, SiSy, SpyB, VcFl, MyPl — no clash |
 | Editor | **Now**, with the plug-in | The patch panel *is* the instrument; nothing can be played without cables |
 | Folder | `~/DXi-DEv/Minisonic` (not `-VSTi`) | The folder already existed with `docs/` in it |
@@ -167,8 +168,6 @@ The ES lamps are hidden read-only output parameters (`kEs1Live`,
 
 ## Not done yet
 
-- **EXT IN** is silent: it needs an aux stereo input bus **and** a 2-in entry in
-  `au-info.plist`, changed together, then auval again.
 - Hard sync has no band-limiting at the reset (polyBLEP only on the waveform's
   own edges), so high sync ratios alias.
 - No presets, no velocity.
@@ -178,7 +177,7 @@ The ES lamps are hidden read-only output parameters (`kEs1Live`,
 ## Verification run (4 Dec 2026, on the Mac)
 
 ```sh
-tests/run-tests.sh                                   # 45 checks, all pass
+tests/run-tests.sh                                   # 49 checks, all pass
 ./setup-xcode.sh --no-open
 cmake --build build --config Release --target Minisonic      # validator: 47 passed, 0 failed
 cmake --build build --config Release --target Minisonic-au

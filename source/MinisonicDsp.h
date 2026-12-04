@@ -93,8 +93,10 @@ public:
 	void noteOff (int pitch);
 	void allNotesOff ();
 
-	/** Render n samples. Never allocates. */
-	void render (float* left, float* right, int numSamples);
+	/** Render n samples. Never allocates. `ext`, if given, is n samples of
+	    the plug-in's audio input (mixed to mono): the EXT IN jack. Without
+	    it EXT IN reads 0. */
+	void render (float* left, float* right, int numSamples, const float* ext = nullptr);
 
 	/** ES1 / ES2's envelope right now, 0..1 - for the lamps. */
 	double envelope (int es) const { return (es == 0) ? mEs[0].env : mEs[1].env; }

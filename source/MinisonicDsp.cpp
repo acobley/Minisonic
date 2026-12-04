@@ -340,7 +340,7 @@ double MinisonicDsp::Filter::process (double x, double cutoffHz, double response
 }
 
 //------------------------------------------------------------------------
-void MinisonicDsp::render (float* left, float* right, int numSamples)
+void MinisonicDsp::render (float* left, float* right, int numSamples, const float* ext)
 {
 	if (left == nullptr || right == nullptr || numSamples <= 0)
 		return;
@@ -366,8 +366,10 @@ void MinisonicDsp::render (float* left, float* right, int numSamples)
 		mNoiseState ^= mNoiseState << 5;
 		const double white = static_cast<double> (mNoiseState) * (2.0 / 4294967296.0) - 1.0;
 		mJack[kJackNoise] = white * mNoiseLevel.step (c);
-		// EXT IN: no audio input bus yet, so the jack carries silence.
-		mJack[kJackExtIn] = 0.0;
+		// EXT IN: the plug-in's audio input (the "Ext In" side-chain bus),
+		// mixed to mono, at its own level - a 0 dBFS input is +-1, like
+		// every other audio jack. Not routed anywhere unless patched.
+		mJack[kJackExtIn] = ext ? finite (static_cast<double> (ext[i])) : 0.0;
 
 		//---- ENVELOPE SHAPERS: the envelope half -----------------------
 		for (int e = 0; e < 2; ++e)

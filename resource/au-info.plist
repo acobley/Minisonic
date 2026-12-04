@@ -85,13 +85,19 @@
 	     offer the new layouts. auval is strict about this. -->
 	<key>AudioUnit SupportedNumChannels</key>
 	<array>
-		<!-- Minisonic: an instrument. NO audio input, one stereo output -
-		     exactly what setBusArrangements accepts and nothing else. The
-		     template's 2/2 and 1/1 entries were removed; either left in is a
-		     mismatch auval finds. -->
+		<!-- Minisonic: an instrument with one stereo output and ONE INPUT,
+		     the "Ext In" side-chain that feeds the EXT IN jack: stereo or
+		     mono. Exactly what setBusArrangements accepts and nothing else;
+		     an entry here the processor refuses is a mismatch auval finds. -->
 		<dict>
 			<key>Inputs</key>
-			<string>0</string>
+			<string>2</string>
+			<key>Outputs</key>
+			<string>2</string>
+		</dict>
+		<dict>
+			<key>Inputs</key>
+			<string>1</string>
 			<key>Outputs</key>
 			<string>2</string>
 		</dict>

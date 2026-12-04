@@ -40,7 +40,11 @@ tresult PLUGIN_API MinisonicProcessor::initialize (FUnknown* context)
 	if (result != kResultOk)
 		return result;
 
-	// Notes in, audio out, NO AUDIO INPUT - which is what makes it an aumu.
+	// Notes in, audio out. The one audio input is an AUX (side-chain) bus,
+	// "Ext In": it feeds the EXT IN jack and nothing else, so the plug-in is
+	// still an instrument (aumu) whose sound needs no input. Not default-
+	// active: a DAW turns it on when a side-chain is routed to it.
+	addAudioInput (STR16 ("Ext In"), SpeakerArr::kStereo, kAux, 0);
 	addAudioOutput (STR16 ("Stereo Out"), SpeakerArr::kStereo);
 	// 16 channels, the MIDI convention; the keyboard listens to all of them.
 	addEventInput (STR16 ("Event In"), 16);
@@ -55,9 +59,11 @@ tresult PLUGIN_API MinisonicProcessor::initialize (FUnknown* context)
 tresult PLUGIN_API MinisonicProcessor::setBusArrangements (SpeakerArrangement* inputs, int32 numIns,
                                                            SpeakerArrangement* outputs, int32 numOuts)
 {
-	// Stereo out, nothing in, nothing else accepted - the same single layout
-	// as resource/au-info.plist, or auval rejects the AU.
-	if (numIns != 0 || numOuts != 1 || outputs[0] != SpeakerArr::kStereo)
+	// Stereo out; Ext In stereo or mono. The AU's au-info.plist lists the
+	// same pairs (2 in / 2 out, 1 in / 2 out), or auval rejects the AU.
+	if (numOuts != 1 || outputs[0] != SpeakerArr::kStereo || numIns != 1)
+		return kResultFalse;
+	if (inputs[0] != SpeakerArr::kStereo && inputs[0] != SpeakerArr::kMono)
 		return kResultFalse;
 	return AudioEffect::setBusArrangements (inputs, numIns, outputs, numOuts);
 }
@@ -75,6 +81,7 @@ tresult PLUGIN_API MinisonicProcessor::setupProcessing (ProcessSetup& setup)
 	// ALLOCATION BELONGS HERE: the only place the host says how big a block
 	// to expect.
 	mScratch.assign (static_cast<size_t> (std::max<int32> (setup.maxSamplesPerBlock, 1)) * kChannelCount, 0.f);
+	mExtScratch.assign (static_cast<size_t> (std::max<int32> (setup.maxSamplesPerBlock, 1)), 0.f);
 	return AudioEffect::setupProcessing (setup);
 }
 
@@ -95,6 +102,50 @@ tresult PLUGIN_API MinisonicProcessor::setActive (TBool state)
 uint32 PLUGIN_API MinisonicProcessor::getTailSamples ()
 {
 	return kInfiniteTail;
+}
+
+//------------------------------------------------------------------------
+bool MinisonicProcessor::readExtInput (ProcessData& data)
+{
+	const int32 n = data.numSamples;
+	if (data.numInputs < 1 || data.inputs == nullptr || n <= 0 || mExtScratch.size () < static_cast<size_t> (n))
+		return false;
+	const AudioBusBuffers& bus = data.inputs[0];
+	const int32 channels = std::min<int32> (bus.numChannels, 2);
+	if (channels < 1)
+		return false;
+	float* const out = mExtScratch.data ();
+	const float gain = (channels == 2) ? 0.5f : 1.0f;    // mono sum of L and R
+
+	if (data.symbolicSampleSize == kSample64)
+	{
+		if (bus.channelBuffers64 == nullptr)
+			return false;
+		for (int32 c = 0; c < channels; ++c)
+			if (bus.channelBuffers64[c] == nullptr)
+				return false;
+		for (int32 i = 0; i < n; ++i)
+		{
+			double v = bus.channelBuffers64[0][i];
+			if (channels == 2) v += bus.channelBuffers64[1][i];
+			out[i] = static_cast<float> (v) * gain;
+		}
+	}
+	else
+	{
+		if (bus.channelBuffers32 == nullptr)
+			return false;
+		for (int32 c = 0; c < channels; ++c)
+			if (bus.channelBuffers32[c] == nullptr)
+				return false;
+		for (int32 i = 0; i < n; ++i)
+		{
+			float v = bus.channelBuffers32[0][i];
+			if (channels == 2) v += bus.channelBuffers32[1][i];
+			out[i] = v * gain;
+		}
+	}
+	return true;
 }
 
 //------------------------------------------------------------------------
@@ -211,6 +262,8 @@ tresult PLUGIN_API MinisonicProcessor::process (ProcessData& data)
 	if (mScratch.size () < static_cast<size_t> (numSamples) * kChannelCount)
 		return kResultFalse;
 
+	const bool haveExt = readExtInput (data);
+
 	int32 position = 0;
 	int next = 0;
 	while (position < numSamples)
@@ -233,7 +286,7 @@ tresult PLUGIN_API MinisonicProcessor::process (ProcessData& data)
 		}
 		else
 		{
-			mDsp.render (left, right, length);
+			mDsp.render (left, right, length, haveExt ? mExtScratch.data () + position : nullptr);
 		}
 		writeOutput (data, position, length);
 		position = end;
