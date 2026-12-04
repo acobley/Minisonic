@@ -69,6 +69,7 @@ constexpr Knob kKnobs[] = {
 	{ kOsc1Mod,     360, 188, 18, Cap::Red,   "MOD" },
 	{ kOsc1Sig,     425, 188, 18, Cap::Red,   "SIG" },
 	{ kOsc2SyncLev, 320, 265, 13, Cap::Grey,  "SYNC LEV", -62, 27 },
+	{ kOscDrift,    422, 265, 13, Cap::Grey,  "DRIFT", -48, 27 },
 	{ kOsc2Freq,    270, 359, 28, Cap::Silver, "FREQ", 0, 4 },
 	{ kOsc2Mod,     360, 363, 18, Cap::Green, "MOD" },
 	{ kOsc2Sig,     425, 363, 18, Cap::Green, "SIG" },

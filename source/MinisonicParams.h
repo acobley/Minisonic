@@ -177,6 +177,12 @@ enum Param : ParamID
 	kPatchMult3,
 	kPatchMult4,
 
+	// ---- appended after 0.1.0.0's first builds ----
+	/** DRIFT: how far the oscillators wander and how far out of tune they
+	    start when the plug-in is switched on (see Drift in MinisonicDsp).
+	    0 by default, so A = 440 calibration is exact unless turned up. */
+	kOscDrift,
+
 	kNumParams,
 
 	/** Standard VST3 bypass. 1000, FAR PAST THE END OF THE TABLE: kParams
@@ -193,8 +199,9 @@ enum Param : ParamID
 
 constexpr int kParamCount = static_cast<int> (kNumParams);
 constexpr int kFirstPatchParam = kPatchOsc1Cv1;
+constexpr int kLastPatchParam  = kPatchMult4;
 constexpr int kNumPatchParams  = kNumInputJacks + kNumMultJacks;
-static_assert (kNumParams - kFirstPatchParam == kNumPatchParams, "one patch parameter per receiving jack");
+static_assert (kLastPatchParam - kFirstPatchParam + 1 == kNumPatchParams, "one patch parameter per receiving jack");
 
 /** The patch parameter that belongs to a receiving jack (an input or a
     mult jack), or -1. */
@@ -218,7 +225,7 @@ inline int jackOfPatchParam (ParamID id)
 
 inline bool isPatchParam (ParamID id)
 {
-	return id >= static_cast<ParamID> (kFirstPatchParam) && id < static_cast<ParamID> (kNumParams);
+	return id >= static_cast<ParamID> (kFirstPatchParam) && id <= static_cast<ParamID> (kLastPatchParam);
 }
 
 //------------------------------------------------------------------------

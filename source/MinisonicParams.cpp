@@ -100,6 +100,11 @@ const ParamDef kParams[kNumParams] = {
 	MS_PATCH (kPatchMult3,     "Patch Mult 3",     kJackNone),
 	MS_PATCH (kPatchMult4,     "Patch Mult 4",     kJackNone),
 #undef MS_PATCH
+
+	// DRIFT: 0 = rock steady (the default). At 100 % each oscillator
+	// wanders by up to about +-6 cents and starts up to 30 cents out,
+	// settling over a minute or two.
+	{kOscDrift,      "OSC Drift",          "%",   ParamType::Float, 0.,     100.,    0.,      0.,      1.,     0},
 };
 
 //------------------------------------------------------------------------

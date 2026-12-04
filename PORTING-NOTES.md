@@ -12,6 +12,7 @@ jack for every module input and output and **no internal routing**.
 |---|---|
 | 4 Dec 2026 | 0.1.0.0: scaffold, DSP, patch panel editor, Windows CMake + Actions workflow. Built and validated on the Mac (VST3 validator 47/47, `auval` passes). Local git only, no remote yet |
 | 4 Dec 2026 | **Calibrated to A = 440** (Andy): the keyboard's 0 V moved from middle C to A4, OSC FREQ defaults 440 / 220 Hz, and a CAL (A=440) button on each oscillator |
+| 4 Dec 2026 | **Oscillator DRIFT** (Andy): one knob (`kOscDrift`, id 48, default 0) between the oscillators adds a slow per-oscillator wander and a warm-up settle |
 
 ## The decisions
 
@@ -49,6 +50,7 @@ are 0/1 and are read through a Schmitt trigger (high above 0.5, low below
 | Keyboard | PORT (glide, 1 ms = off … 5 s), TUNE (±12 st), SPAN (0–2×) | CV1–3 out (same CV), TRIG1–2 out (same gate) | Mono, last-note priority, **single trigger** (legato does not retrigger), CV holds on release. **0 V = A4** (note 69) |
 | OSC 1, OSC 2 | FREQ (8 Hz–8 kHz, log), MOD (CV2 depth), SIG (level) | CV1 (unattenuated), CV2 (× MOD), OUT1 = **sawtooth**, OUT2 = **square**; OSC2 also SYNC in | polyBLEP. Default FREQ = 440 Hz (OSC1) and 220 Hz (OSC2), so keyboard CV1 plays concert pitch |
 | SYNC LEV | 0–100 % | — | On a rising edge at OSC2 SYNC, OSC2's phase is multiplied by (1 − level): 100 % is hard sync |
+| DRIFT | 0–100 % (default 0) | — | Slow per-oscillator wander (±6 c) plus warm-up settle (≤30 c, τ 30 s); see below |
 | Noise | level | NOISE out | White (xorshift) |
 | Ring | level | A, B in, OUT | A × B × level |
 | Filter | FREQ (20 Hz–20 kHz), RESP, LEV | IN, CV1, CV2 (both unattenuated 1 V/oct), OUT | TPT state-variable low-pass (stable under audio-rate FM), damping 2 → 0.04, band state soft-limited |
@@ -93,6 +95,24 @@ oscillator's FREQ to 440 Hz, TUNE to the centre and SPAN to 1.00 - three
 ordinary parameter edits, so the host records and can undo them. It is not a
 parameter itself (`Panel::ActionButton`). Measured after CAL from a detuned
 start: A4 439.998 Hz, A3 219.998 Hz.
+
+### Drift and warm-up
+
+One DRIFT knob (0–100 %, **default 0**, so A = 440 stays exact unless asked
+for) sits between OSC.1 and OSC.2 beside SYNC LEV. Each oscillator gets its
+own random stream, so the two never move together:
+
+- **Wander**: a new random target every 0.4–2.4 s, smoothed by two 1.2 s
+  one-poles, scaled to ±6 cents at 100 %.
+- **Warm-up**: a start offset of up to 30 cents (OSC1 sharp, OSC2 flat),
+  decaying with a 30 s time constant: under a cent by about two minutes.
+
+The warm-up clock starts when the plug-in is created and is **not** restarted
+by `reset()`, so loading a project does not make a warm instrument cold. The
+cents are added to the oscillator's FREQ in octaves, so they track pitch
+exactly. Measured at 100 %: at switch-on OSC1 +26.3 c, OSC2 −20.4 c (A4 at
+446.66 Hz); in minute 3 OSC1 wanders −3.67 … +4.58 c; largest step
+0.00007 c/sample.
 
 ## How the patch is stored
 
@@ -154,7 +174,7 @@ The ES lamps are hidden read-only output parameters (`kEs1Live`,
 ## Verification run (4 Dec 2026, on the Mac)
 
 ```sh
-tests/run-tests.sh                                   # 35 checks, all pass
+tests/run-tests.sh                                   # 42 checks, all pass
 ./setup-xcode.sh --no-open
 cmake --build build --config Release --target Minisonic      # validator: 47 passed, 0 failed
 cmake --build build --config Release --target Minisonic-au

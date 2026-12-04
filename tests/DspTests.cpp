@@ -113,7 +113,7 @@ void testParamTable ()
 
 	// The table's patch defaults and kDefaultPatch say the same thing.
 	ok = true;
-	for (int p = kFirstPatchParam; p < kParamCount; ++p)
+	for (int p = kFirstPatchParam; p <= kLastPatchParam; ++p)
 		ok = ok && static_cast<int> (kParams[p].plainDefault) == defaultSourceOf (jackOfPatchParam (p));
 	check (ok, "default patch: table defaults agree with kDefaultPatch");
 
@@ -231,6 +231,57 @@ void testCalibration ()
 	const double lowA = measureHz (dsp, kJackOsc2Out1, 0.5);
 	std::printf ("      after CAL: A4 %.3f Hz, A3 %.3f Hz\n", a, lowA);
 	check (std::fabs (a - 440.0) < 0.3 && std::fabs (lowA - 220.0) < 0.2, "CAL: OSC2 plays A = 440, A3 an octave below");
+}
+
+//------------------------------------------------------------------------
+void testDrift ()
+{
+	// DRIFT 0 (the default): not a hair of movement, ever.
+	{
+		MinisonicDsp dsp;
+		dsp.setSampleRate (kRate);
+		double worst = 0.0;
+		renderProbe (dsp, static_cast<int> (5 * kRate), [&] (float, float) {
+			worst = std::max ({worst, std::fabs (dsp.driftCents (0)), std::fabs (dsp.driftCents (1))});
+		});
+		check (worst == 0.0, "DRIFT 0: the oscillators never move (A = 440 stays exact)");
+	}
+
+	// DRIFT 100 %: cold at switch-on, settled after two minutes, wandering
+	// all the while, the two oscillators apart.
+	MinisonicDsp dsp;
+	dsp.setSampleRate (kRate);
+	setPlain (dsp, kOscDrift, 100.0);
+	dsp.reset ();
+	renderProbe (dsp, 4800, [] (float, float) {});
+	const double cold0 = dsp.driftCents (0), cold1 = dsp.driftCents (1);
+	dsp.noteOn (69);
+	const double coldHz = measureHz (dsp, kJackOsc1Out1, 0.5);
+	std::printf ("      DRIFT 100 %%, at switch-on: OSC1 %+.1f c, OSC2 %+.1f c; OSC1 plays A4 at %.2f Hz\n", cold0, cold1, coldHz);
+	check (std::fabs (cold0) > 10.0 && std::fabs (cold1) > 10.0 && cold0 * cold1 < 0.0,
+	       "DRIFT: cold at switch-on, one oscillator sharp and one flat");
+	check (std::fabs (1200.0 * std::log2 (coldHz / 440.0) - dsp.driftCents (0)) < 2.0,
+	       "DRIFT: the cents offset is what the oscillator really plays");
+
+	double lo = 1e9, hi = -1e9, maxStep = 0.0, prev = dsp.driftCents (0);
+	const int twoMinutes = static_cast<int> (120 * kRate);
+	const int lastMinute = static_cast<int> (60 * kRate);
+	int n = 0;
+	renderProbe (dsp, twoMinutes + lastMinute, [&] (float, float) {
+		const double c = dsp.driftCents (0);
+		maxStep = std::max (maxStep, std::fabs (c - prev));
+		prev = c;
+		if (++n > twoMinutes) { lo = std::min (lo, c); hi = std::max (hi, c); }
+	});
+	std::printf ("      DRIFT 100 %%, minute 3: OSC1 wanders %+.2f .. %+.2f c; largest step %.5f c/sample\n", lo, hi, maxStep);
+	check (hi - lo > 0.5, "DRIFT: still wandering once warm");
+	check (lo > -7.0 && hi < 7.0, "DRIFT: once warm, within the wander's +-6 cents (plus a trace of warm-up)");
+	check (maxStep < 0.01, "DRIFT: smooth - no audible steps");
+
+	// reset() - a project load - does not make a warm instrument cold.
+	dsp.reset ();
+	renderProbe (dsp, 480, [] (float, float) {});
+	check (std::fabs (dsp.driftCents (0)) < 7.0, "DRIFT: reset (project load) does not restart the warm-up");
 }
 
 //------------------------------------------------------------------------
@@ -391,6 +442,7 @@ int main ()
 	testDefaultPatchSound ();
 	testPitch ();
 	testCalibration ();
+	testDrift ();
 	testNoInternalRouting ();
 	testMultRingSync ();
 	testEnvelopes ();

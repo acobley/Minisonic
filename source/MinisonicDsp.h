@@ -105,12 +105,42 @@ public:
 
 	bool gateHeld () const { return mHeldCount > 0; }
 
+	/** Oscillator o's drift right now, in cents (0 when DRIFT is 0). */
+	double driftCents (int o) const { return (o == 0 ? mDrift[0] : mDrift[1]).cents; }
+
 private:
 	struct Osc
 	{
 		double phase = 0.0;
 		GateReader sync;
 		double lastSync = 0.0;
+	};
+
+	/** DRIFT. Real oscillators are never quite still: the pitch wanders
+	    by a few cents as components warm and cool, and a cold instrument
+	    starts audibly out and settles as it warms up. Two parts, per
+	    oscillator, each its own random stream so the two never move
+	    together:
+
+	      wander   a new random target every 0.4 to 2.4 s, smoothed by two
+	               one-poles (1.2 s) into a slow, smooth meander, +-1
+	      warm-up  a random start offset, sharp or flat, decaying with a
+	               time constant of kWarmUpTau - under a cent of a 30-cent
+	               start by two minutes
+
+	    The warm-up clock starts when the DSP is created (the plug-in is
+	    "switched on") and is NOT restarted by reset(), so loading a
+	    project does not make a warm instrument cold again. */
+	struct Drift
+	{
+		uint32_t rng = 1;
+		double target = 0.0;
+		double stage1 = 0.0;
+		double wander = 0.0;
+		int    samplesToNext = 0;
+		double warmStart = 0.0;     // -1..+1, signed
+		double cents = 0.0;
+		double nextRandom ();       // -1..+1
 	};
 
 	struct Es
@@ -156,6 +186,10 @@ private:
 
 	// ---- modules ----
 	Osc mOsc[2];
+	Drift mDrift[2];
+	Smoothed mDriftAmount;
+	double mDriftSmoothCoeff = 0.0;
+	double mWarmSeconds = 0.0;
 	Smoothed mOscFreqOct[2], mOscMod[2], mOscSig[2], mSyncLev;
 	uint32_t mNoiseState = 0x9E3779B9u;
 	Smoothed mNoiseLevel, mRingLevel;

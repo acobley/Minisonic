@@ -27,6 +27,14 @@ constexpr double kMaxFreqFraction = 0.45;
     off at 1 - an analogue attack's shape, convex rather than a ramp. */
 constexpr double kAttackTarget = 1.3;
 
+/** DRIFT at 100 %: the wander's reach and the warm-up's worst start, in
+    cents, and the warm-up's time constant. 30 cents x e^(-120/30) is 0.55
+    cents: settled, by ear, in two minutes. */
+constexpr double kWanderCents = 6.0;
+constexpr double kWarmUpCents = 30.0;
+constexpr double kWarmUpTau   = 30.0;
+constexpr double kWanderSmoothSeconds = 1.2;
+
 /** polyBLEP: the band-limiting correction at a waveform step. */
 inline double polyBlep (double t, double dt)
 {
@@ -76,7 +84,26 @@ MinisonicDsp::MinisonicDsp ()
 	for (int i = 0; i < kParamCount; ++i)
 		setParam (kParams[i].id, kParams[i].toInternal (kParams[i].defaultNormalized ()));
 	setSampleRate (44100.0);
+
+	// Two different random streams, and each oscillator's own warm-up
+	// start: one sharp, one flat, by different amounts.
+	mDrift[0].rng = 0x2545F491u;
+	mDrift[1].rng = 0x9E3779B1u;
+	for (int o = 0; o < 2; ++o)
+	{
+		const double r = mDrift[o].nextRandom ();
+		mDrift[o].warmStart = (o == 0 ? 1.0 : -1.0) * (0.5 + 0.5 * std::fabs (r));
+		mDrift[o].target = mDrift[o].nextRandom ();
+	}
 	reset ();
+}
+
+double MinisonicDsp::Drift::nextRandom ()
+{
+	rng ^= rng << 13;
+	rng ^= rng >> 17;
+	rng ^= rng << 5;
+	return static_cast<double> (rng) * (2.0 / 4294967296.0) - 1.0;
 }
 
 //------------------------------------------------------------------------
@@ -84,6 +111,7 @@ void MinisonicDsp::setSampleRate (double sampleRate)
 {
 	mSampleRate = (sampleRate > 1000.0) ? sampleRate : 44100.0;
 	mSmoothCoeff = 1.0 - std::exp (-1.0 / (kSmoothSeconds * mSampleRate));
+	mDriftSmoothCoeff = 1.0 - std::exp (-1.0 / (kWanderSmoothSeconds * mSampleRate));
 	updateEsCoeffs (mEs[0]);
 	updateEsCoeffs (mEs[1]);
 	updatePortCoeff ();
@@ -92,7 +120,7 @@ void MinisonicDsp::setSampleRate (double sampleRate)
 //------------------------------------------------------------------------
 void MinisonicDsp::reset ()
 {
-	for (Smoothed* s : { &mTune, &mSpan, &mOscFreqOct[0], &mOscFreqOct[1], &mOscMod[0], &mOscMod[1],
+	for (Smoothed* s : { &mDriftAmount, &mTune, &mSpan, &mOscFreqOct[0], &mOscFreqOct[1], &mOscMod[0], &mOscMod[1],
 	                     &mOscSig[0], &mOscSig[1], &mSyncLev, &mNoiseLevel, &mRingLevel,
 	                     &mFilterFreqOct, &mFilterResp, &mFilterLevel, &mEnvPlus, &mEnvMinus,
 	                     &mEsLevel[0], &mEsLevel[1], &mPan[0], &mPan[1], &mOutGain })
@@ -180,6 +208,8 @@ void MinisonicDsp::setParam (ParamID id, double v)
 
 		case kEs1Hold:      mHold = (v >= 0.5); break;
 		case kEs1Trig:      mTrigButton = (v >= 0.5); break;
+
+		case kOscDrift:     mDriftAmount.set (v); break;
 
 		default:
 			// A parameter in the table that nothing reads. Appending one
@@ -364,13 +394,34 @@ void MinisonicDsp::render (float* left, float* right, int numSamples)
 		mJack[kJackEnvPlus]  = mEs[0].env * mEnvPlus.step (c);
 		mJack[kJackEnvMinus] = -mEs[0].env * mEnvMinus.step (c);
 
+		//---- DRIFT -----------------------------------------------------
+		{
+			mWarmSeconds += 1.0 / sr;
+			const double amount = mDriftAmount.step (c);
+			const double warm = std::exp (-mWarmSeconds / kWarmUpTau);
+			const double smooth = mDriftSmoothCoeff;
+			for (Drift& d : mDrift)
+			{
+				// The wander runs whatever the amount, so turning DRIFT up
+				// joins a meander already under way rather than starting one.
+				if (--d.samplesToNext <= 0)
+				{
+					d.target = d.nextRandom ();
+					d.samplesToNext = static_cast<int> ((1.4 + d.nextRandom ()) * sr);
+				}
+				d.stage1 += (d.target - d.stage1) * smooth;
+				d.wander += (d.stage1 - d.wander) * smooth;
+				d.cents = amount * (kWanderCents * d.wander + kWarmUpCents * d.warmStart * warm);
+			}
+		}
+
 		//---- OSCILLATORS -----------------------------------------------
 		for (int o = 0; o < 2; ++o)
 		{
 			Osc& osc = mOsc[o];
 			const int cv1 = (o == 0) ? kJackOsc1Cv1 : kJackOsc2Cv1;
 			const int cv2 = (o == 0) ? kJackOsc1Cv2 : kJackOsc2Cv2;
-			const double oct = mOscFreqOct[o].step (c)
+			const double oct = mOscFreqOct[o].step (c) + mDrift[o].cents / 1200.0
 			                 + clampd (readInput (cv1) + mOscMod[o].step (c) * readInput (cv2), -14.0, 14.0);
 			const double hz = clampd (std::exp2 (oct), 0.01, maxHz);
 			const double dt = hz / sr;
