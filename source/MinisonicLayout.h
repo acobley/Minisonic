@@ -14,13 +14,15 @@
 namespace Minisonic {
 namespace Layout {
 
-constexpr int kEditorWidth  = 1640;
-constexpr int kEditorHeight = 500;
+// The patch panel sits UNDER the controls (Andy, 4 Dec 2026: the first
+// layout, with it on the right, was 1640 wide - too wide).
+constexpr int kEditorWidth  = 1230;
+constexpr int kEditorHeight = 710;
 
 struct Rect { double left, top, right, bottom; };
 
 /** The black plate between the two wooden cheeks. */
-constexpr Rect kPlate { 30, 52, 1610, 474 };
+constexpr Rect kPlate { 30, 52, 1200, 678 };
 constexpr double kCheekWidth = 30;
 
 enum class Cap { Red, Green, Yellow, Blue, Black, Grey, Silver };
@@ -110,7 +112,7 @@ constexpr Lamp kLamps[] = { { 866, 158, 0 }, { 866, 333, 1 } };
 //------------------------------------------------------------------------
 // THE PATCH PANEL
 //------------------------------------------------------------------------
-constexpr Rect kPatchPanel { 1195, 66, 1598, 448 };
+constexpr Rect kPatchPanel { 50, 432, 1180, 650 };
 
 /** A group of jacks: its box, its title, and its jacks left to right. */
 struct JackGroup
@@ -120,30 +122,36 @@ struct JackGroup
 	int jacks[5];           // kJackNone pads the end
 };
 
+/** Four columns by three rows, filled left to right, top to bottom in
+    kGroups order. */
+constexpr int    kGroupCols = 4;
 constexpr double kGroupHeight = 54;
-constexpr double kRowPitch = 61;
-constexpr double kRowTop = 86;
-constexpr double kColLeft[2] = { 1206, 1404 };
-constexpr double kColWidth = 184;
+constexpr double kRowPitch = 65;
+constexpr double kRowTop = kPatchPanel.top + 22;
+constexpr double kColGap = 12;
+constexpr double kColLeft0 = kPatchPanel.left + 11;
+constexpr double kColWidth = (kPatchPanel.right - kPatchPanel.left - 22 - (kGroupCols - 1) * kColGap) / kGroupCols;
 
 constexpr Rect groupRect (int col, int row)
 {
-	return { kColLeft[col], kRowTop + row * kRowPitch, kColLeft[col] + kColWidth, kRowTop + row * kRowPitch + kGroupHeight };
+	return { kColLeft0 + col * (kColWidth + kColGap), kRowTop + row * kRowPitch,
+	         kColLeft0 + col * (kColWidth + kColGap) + kColWidth, kRowTop + row * kRowPitch + kGroupHeight };
 }
+constexpr Rect groupRectAt (int index) { return groupRect (index % kGroupCols, index / kGroupCols); }
 
 constexpr JackGroup kGroups[] = {
-	{ groupRect (0, 0), "KEYBOARD", { kJackKbdCv1, kJackKbdCv2, kJackKbdCv3, kJackKbdTrig1, kJackKbdTrig2 } },
-	{ groupRect (0, 1), "OSC.1",    { kJackOsc1Cv1, kJackOsc1Cv2, kJackOsc1Out1, kJackOsc1Out2 } },
-	{ groupRect (0, 2), "OSC.2",    { kJackOsc2Cv1, kJackOsc2Cv2, kJackOsc2Sync, kJackOsc2Out1, kJackOsc2Out2 } },
-	{ groupRect (0, 3), "NOISE / EXT", { kJackNoise, kJackExtIn } },
-	{ groupRect (0, 4), "RING",     { kJackRingA, kJackRingB, kJackRingOut } },
-	{ groupRect (0, 5), "ENV.",     { kJackEnvPlus, kJackEnvMinus } },
-	{ groupRect (1, 0), "FILTER",   { kJackFilterIn, kJackFilterIn2, kJackFilterCv1, kJackFilterCv2, kJackFilterOut } },
-	{ groupRect (1, 1), "ES/VCA.1", { kJackEs1Trig, kJackEs1In, kJackEs1Out } },
-	{ groupRect (1, 2), "ES/VCA.2", { kJackEs2Trig, kJackEs2In, kJackEs2Out } },
-	{ groupRect (1, 3), "ES.1 MANUAL", { kJackNone } },
-	{ groupRect (1, 4), "MULT",     { kJackMult1, kJackMult2, kJackMult3, kJackMult4 } },
-	{ groupRect (1, 5), "OUTPUT",   { kJackPan1, kJackPan2 } },
+	{ groupRectAt (0),  "KEYBOARD", { kJackKbdCv1, kJackKbdCv2, kJackKbdCv3, kJackKbdTrig1, kJackKbdTrig2 } },
+	{ groupRectAt (1),  "OSC.1",    { kJackOsc1Cv1, kJackOsc1Cv2, kJackOsc1Out1, kJackOsc1Out2 } },
+	{ groupRectAt (2),  "OSC.2",    { kJackOsc2Cv1, kJackOsc2Cv2, kJackOsc2Sync, kJackOsc2Out1, kJackOsc2Out2 } },
+	{ groupRectAt (3),  "NOISE / EXT", { kJackNoise, kJackExtIn } },
+	{ groupRectAt (4),  "RING",     { kJackRingA, kJackRingB, kJackRingOut } },
+	{ groupRectAt (5),  "ENV.",     { kJackEnvPlus, kJackEnvMinus } },
+	{ groupRectAt (6),  "FILTER",   { kJackFilterIn, kJackFilterIn2, kJackFilterCv1, kJackFilterCv2, kJackFilterOut } },
+	{ groupRectAt (7),  "ES/VCA.1", { kJackEs1Trig, kJackEs1In, kJackEs1Out } },
+	{ groupRectAt (8),  "ES/VCA.2", { kJackEs2Trig, kJackEs2In, kJackEs2Out } },
+	{ groupRectAt (9),  "ES.1 MANUAL", { kJackNone } },
+	{ groupRectAt (10), "MULT",     { kJackMult1, kJackMult2, kJackMult3, kJackMult4 } },
+	{ groupRectAt (11), "OUTPUT",   { kJackPan1, kJackPan2 } },
 };
 constexpr int kNumGroups = static_cast<int> (sizeof (kGroups) / sizeof (kGroups[0]));
 
@@ -200,8 +208,9 @@ inline void jackCentre (const JackGroup& g, int n, double& x, double& y)
 }
 
 /** The two ES.1 MANUAL buttons, in the group with no jacks. */
-constexpr double kHoldX = 1496 - 30, kTrigX = 1496 + 30;
-constexpr double kButtonY = kRowTop + 3 * kRowPitch + 22.0;
+constexpr double kManualX = (groupRectAt (9).left + groupRectAt (9).right) / 2.0;
+constexpr double kHoldX = kManualX - 30, kTrigX = kManualX + 30;
+constexpr double kButtonY = groupRectAt (9).top + 22.0;
 constexpr double kButtonRadius = 10;
 
 } // namespace Layout

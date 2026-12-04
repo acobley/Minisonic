@@ -271,6 +271,8 @@ void Backdrop::draw (CDrawContext* context)
 	drawScrew (context, CPoint (Layout::kPlate.left + 12, 160));
 	drawScrew (context, CPoint (Layout::kPlate.right - 8, 170));
 	drawScrew (context, CPoint (Layout::kPlate.right - 8, 420));
+	drawScrew (context, CPoint (Layout::kPlate.left + 10, Layout::kPlate.bottom - 10));
+	drawScrew (context, CPoint (Layout::kPlate.right - 10, Layout::kPlate.bottom - 10));
 
 	// ---- module boxes and knob labels -----------------------------------
 	for (const auto& b : Layout::kBoxes)
@@ -284,10 +286,11 @@ void Backdrop::draw (CDrawContext* context)
 	// ---- the legend and the credit --------------------------------------
 	const double legendY = Layout::kPatchPanel.bottom + 14;
 	context->setFillColor (Palette::kChip);
-	context->drawRect (CRect (1210, legendY - 4, 1228, legendY + 4), kDrawFilled);
-	drawLettering (context, "= OUTPUT", Text::kLegend, Palette::kInk, 1234, legendY, Align::Left);
-	drawLettering (context, "PLAIN = INPUT", Text::kLegend, Palette::kInk, 1335, legendY, Align::Left);
-	drawLettering (context, "NO INTERNAL ROUTING", Text::kLegend, Palette::kInkSoft, 1592, legendY, Align::Right);
+	const double legendX = Layout::kPatchPanel.left + 10;
+	context->drawRect (CRect (legendX, legendY - 4, legendX + 18, legendY + 4), kDrawFilled);
+	drawLettering (context, "= OUTPUT", Text::kLegend, Palette::kInk, legendX + 24, legendY, Align::Left);
+	drawLettering (context, "PLAIN = INPUT", Text::kLegend, Palette::kInk, legendX + 125, legendY, Align::Left);
+	drawLettering (context, "NO INTERNAL ROUTING", Text::kLegend, Palette::kInkSoft, Layout::kPatchPanel.right - 6, legendY, Align::Right);
 
 	drawLettering (context, "AFTER G.D. SHAW, PRACTICAL ELECTRONICS 1975", Text::kLegend, Palette::kInkSoft,
 	               (Layout::kPlate.left + Layout::kPlate.right) / 2.0 + 300, all.bottom - 13);
@@ -742,7 +745,10 @@ void PatchBay::drawCable (CDrawContext* context, const CPoint& a, const CPoint& 
 {
 	// A cable hangs: the sag grows with its length, as a real lead's does.
 	const double dist = std::hypot (b.x - a.x, b.y - a.y);
-	const double sag = 14.0 + dist * 0.28;
+	// It never hangs below the patch panel's floor: a cubic with both
+	// handles `sag` down dips 0.75 * sag below its lower end.
+	const double floorRoom = Layout::kPatchPanel.bottom - 8.0 - std::max (a.y, b.y);
+	const double sag = std::max (10.0, std::min (14.0 + dist * 0.28, floorRoom / 0.75));
 	auto path = owned (context->createGraphicsPath ());
 	if (!path)
 		return;
@@ -835,6 +841,16 @@ void PatchBay::draw (CDrawContext* context)
 				drawLettering (context, label, Text::kJack, Palette::kInk, x, ly);
 			}
 		}
+	}
+	// Group titles too, on a plate-coloured backing: with the panel under
+	// the controls, cables run along the rows and cross them.
+	for (const auto& g : Layout::kGroups)
+	{
+		const double tx = (g.r.left + g.r.right) / 2.0;
+		const double w = Lettering::width (g.title, Text::kJack) + 10.0;
+		context->setFillColor (Palette::kPlate);
+		context->drawRect (CRect (tx - w / 2.0, g.r.top - 5.0, tx + w / 2.0, g.r.top + 5.0), kDrawFilled);
+		drawLettering (context, g.title, Text::kJack, Palette::kInk, tx, g.r.top);
 	}
 	// The ES.1 MANUAL button labels (the buttons themselves are controls).
 	drawLettering (context, "HOLD", Text::kJack, Palette::kInk, Layout::kHoldX, Layout::kButtonY + 19.0);
