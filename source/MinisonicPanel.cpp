@@ -283,6 +283,13 @@ void Backdrop::draw (CDrawContext* context)
 			drawLettering (context, k.label, Text::kLabel, Palette::kInk, k.x + k.labelDx,
 			               k.y - k.r - 14 + k.labelDy);
 
+	// ---- the SEMI toggles' labels: SEMI by the up throw ---------------
+	for (const auto& t : Layout::kSemiToggles)
+	{
+		drawLettering (context, "SEMI", Text::kJack, Palette::kInk, t.x, t.y - 20.0);
+		drawLettering (context, "FREE", Text::kJack, Palette::kInkSoft, t.x, t.y + 20.0);
+	}
+
 	// ---- ES.1 MANUAL's button labels (the buttons are controls) ---------
 	drawLettering (context, "HOLD", Text::kLabel, Palette::kInk, Layout::kHoldX + Layout::kButtonLabelDx, Layout::kButtonY);
 	drawLettering (context, "TRIG", Text::kLabel, Palette::kInk, Layout::kTrigX + Layout::kButtonLabelDx, Layout::kButtonY);
@@ -496,6 +503,52 @@ Button::Button (const CRect& size, IControlListener* listener, int32_t tag, cons
 {
 }
 
+//------------------------------------------------------------------------
+// Toggle
+//------------------------------------------------------------------------
+Toggle::Toggle (const CRect& size, IControlListener* listener, int32_t tag)
+: CControl (size, listener, tag)
+{
+	setWantsFocus (false);
+}
+
+void Toggle::draw (CDrawContext* context)
+{
+	context->setDrawMode (kAntiAliasing);
+	const CRect v = getViewSize ();
+	const CPoint c ((v.left + v.right) / 2.0, (v.top + v.bottom) / 2.0);
+	const bool up = getValueNormalized () >= 0.5;
+
+	// The bush: a hex-nut grey ring and a dark collar.
+	fillCircle (context, c, 6.5, CColor (150, 150, 152, 255));
+	fillCircle (context, c, 4.5, CColor (60, 60, 62, 255));
+
+	// The bat handle, thrown up or down, its tip a little wider.
+	const CPoint tip (c.x, c.y + (up ? -11.0 : 11.0));
+	context->setLineStyle (CLineStyle (CLineStyle::kLineCapRound, CLineStyle::kLineJoinRound));
+	context->setFrameColor (CColor (0, 0, 0, 160));
+	context->setLineWidth (5.0);
+	context->drawLine (c, tip);
+	context->setFrameColor (CColor (215, 215, 218, 255));
+	context->setLineWidth (3.4);
+	context->drawLine (c, tip);
+	shadedDisc (context, tip, 3.2, CColor (250, 250, 250, 255), CColor (150, 150, 155, 255));
+	setDirty (false);
+}
+
+void Toggle::onMouseDownEvent (MouseDownEvent& event)
+{
+	if (!event.buttonState.isLeft ())
+		return;
+	beginEdit ();
+	setValueNormalized (getValueNormalized () >= 0.5f ? 0.f : 1.f);
+	valueChanged ();
+	endEdit ();
+	invalid ();
+	event.consumed = true;
+}
+
+//------------------------------------------------------------------------
 void Button::draw (CDrawContext* context)
 {
 	context->setDrawMode (kAntiAliasing);

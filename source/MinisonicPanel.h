@@ -90,6 +90,19 @@ private:
 };
 
 //------------------------------------------------------------------------
+/** A 70s bat-handle toggle: lever up = on, down = off. Click flips it. */
+class Toggle : public VSTGUI::CControl
+{
+public:
+	Toggle (const VSTGUI::CRect& size, VSTGUI::IControlListener* listener, int32_t tag);
+
+	void draw (VSTGUI::CDrawContext* context) override;
+	void onMouseDownEvent (VSTGUI::MouseDownEvent& event) override;
+
+	CLASS_METHODS (Toggle, CControl)
+};
+
+//------------------------------------------------------------------------
 /** A push button that is not a parameter: it runs an action when
     released over itself (the CAL buttons). Its label is printed under it. */
 class ActionButton : public VSTGUI::CView

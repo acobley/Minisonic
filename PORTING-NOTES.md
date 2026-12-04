@@ -17,6 +17,7 @@ jack for every module input and output and **no internal routing**.
 | 4 Dec 2026 | **Patch panel moved under the controls** (Andy: too wide). Editor 1640 × 500 → 1230 × 710; jack groups in a 4 × 3 grid; cables never hang below the panel; group titles drawn over cables |
 | 4 Dec 2026 | **Patch panel follows the controls** (Andy): two rows, each jack group under its own module (keyboard + mult, OSC.1/2, noise/ring/filter/ENV, ES/VCA.1/2, output). Editor now 1230 × 660. **ES.1 MANUAL** (HOLD, TRIG) moved out of the patch panel to a small box between ES/VCA.1 and ES/VCA.2 |
 | 4 Dec 2026 | **EXT IN works** (Andy): an "Ext In" aux/side-chain audio input (stereo or mono, summed to mono) feeds the EXT IN jack. auval reports [2, 2] [1, 2] and passes; VST3 validator 47/47 |
+| 4 Dec 2026 | **SEMI toggles** (Andy): a bat-handle toggle under each oscillator's A=440 button; up = FREQ snaps to the nearest equal-tempered semitone of A = 440 (`quantiseOscHz`), down = FREE (continuous). Params `kOsc1Quant`/`kOsc2Quant` (50, 51), default off. Readout shows the note played (e.g. `440.00 HZ  A4  (SEMI)`) |
 
 ## The decisions
 
@@ -177,7 +178,7 @@ The ES lamps are hidden read-only output parameters (`kEs1Live`,
 ## Verification run (4 Dec 2026, on the Mac)
 
 ```sh
-tests/run-tests.sh                                   # 49 checks, all pass
+tests/run-tests.sh                                   # 52 checks, all pass
 ./setup-xcode.sh --no-open
 cmake --build build --config Release --target Minisonic      # validator: 47 passed, 0 failed
 cmake --build build --config Release --target Minisonic-au

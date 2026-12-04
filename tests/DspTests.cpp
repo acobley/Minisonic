@@ -13,6 +13,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 using namespace Minisonic;
@@ -383,6 +384,35 @@ void testExtIn ()
 }
 
 //------------------------------------------------------------------------
+/** SEMI: with the toggle on, OSC FREQ plays the nearest semitone of A = 440. */
+void testSemitones ()
+{
+	check (std::fabs (quantiseOscHz (452.0) - 440.0) < 1e-9 && std::fabs (quantiseOscHz (455.0) - 440.0 * std::exp2 (1.0 / 12.0)) < 1e-9
+	       && std::fabs (quantiseOscHz (8.0) - 440.0 * std::exp2 (-69.0 / 12.0)) < 1e-6,
+	       "SEMI: quantiseOscHz snaps to equal-tempered semitones of A = 440");
+	char n[8];
+	noteNameOf (261.63, n, sizeof (n));
+	bool names = std::string (n) == "C4";
+	noteNameOf (440.0, n, sizeof (n));
+	names = names && std::string (n) == "A4";
+	check (names, "SEMI: note names (C4 = 261.63 Hz, A4 = 440 Hz)");
+
+	auto play = [] (double dialHz, bool semi) {
+		MinisonicDsp dsp;
+		dsp.setSampleRate (kRate);
+		unplugAll (dsp);
+		setPlain (dsp, kOsc1Freq, dialHz);
+		setPlain (dsp, kOsc1Quant, semi ? 1.0 : 0.0);
+		dsp.reset ();
+		renderProbe (dsp, 2400, [] (float, float) {});
+		return measureHz (dsp, kJackOsc1Out2, 1.0);
+	};
+	const double free = play (452.0, false), semi = play (452.0, true);
+	std::printf ("      SEMI: dial at 452 Hz plays %.2f Hz free, %.2f Hz with SEMI on\n", free, semi);
+	check (std::fabs (free - 452.0) < 0.5 && std::fabs (semi - 440.0) < 0.5, "SEMI: off is continuous, on plays the nearest semitone");
+}
+
+//------------------------------------------------------------------------
 void testMultRingSync ()
 {
 	MinisonicDsp dsp;
@@ -525,6 +555,7 @@ int main ()
 	testMultRingSync ();
 	testFilterIn2 ();
 	testExtIn ();
+	testSemitones ();
 	testEnvelopes ();
 	testRobustness ();
 	std::printf ("\n%s: %d failure(s)\n", gFailures ? "FAILED" : "ALL PASSED", gFailures);

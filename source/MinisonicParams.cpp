@@ -108,6 +108,10 @@ const ParamDef kParams[kNumParams] = {
 	// FILTER IN2, summed with IN1 before the filter. Unplugged by default.
 	MS_PATCH (kPatchFilterIn2, "Patch Filter In 2", kJackNone),
 #undef MS_PATCH
+
+	// SEMI toggles: FREQ snaps to semitones when on.
+	{kOsc1Quant,     "OSC1 Semitones",     "",    ParamType::Bool,  0.,     1.,      0.,      0.,      1.,     1},
+	{kOsc2Quant,     "OSC2 Semitones",     "",    ParamType::Bool,  0.,     1.,      0.,      0.,      1.,     1},
 };
 
 //------------------------------------------------------------------------
@@ -197,7 +201,7 @@ const char* enumName (ParamID id, int position)
 {
 	if (isPatchParam (id))
 		return (position >= 0 && position < kNumSourcePositions) ? jackName (position) : "";
-	if (id == kEs1Hold || id == kEs1Trig)
+	if (id == kEs1Hold || id == kEs1Trig || id == kOsc1Quant || id == kOsc2Quant)
 		return position ? "On" : "Off";
 	return "";
 }

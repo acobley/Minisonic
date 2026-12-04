@@ -161,6 +161,15 @@ void MinisonicDsp::updatePortCoeff ()
 }
 
 //------------------------------------------------------------------------
+/** The dial, snapped to a semitone if SEMI is on, as the smoother's target:
+    flicking SEMI glides the few cents in the knob smoother's time. */
+void MinisonicDsp::updateOscFreq (int o)
+{
+	const double hz = mOscQuant[o] ? quantiseOscHz (mOscFreqHz[o]) : mOscFreqHz[o];
+	mOscFreqOct[o].set (std::log2 (hz));
+}
+
+//------------------------------------------------------------------------
 void MinisonicDsp::setParam (ParamID id, double v)
 {
 	if (isPatchParam (id))
@@ -178,11 +187,13 @@ void MinisonicDsp::setParam (ParamID id, double v)
 
 		// Frequencies are smoothed in OCTAVES, so a sweep of the dial is
 		// even across the range rather than slow at the bottom.
-		case kOsc1Freq:     mOscFreqOct[0].set (std::log2 (v)); break;
+		case kOsc1Freq:     mOscFreqHz[0] = v; updateOscFreq (0); break;
+		case kOsc1Quant:    mOscQuant[0] = (v >= 0.5); updateOscFreq (0); break;
+		case kOsc2Quant:    mOscQuant[1] = (v >= 0.5); updateOscFreq (1); break;
 		case kOsc1Mod:      mOscMod[0].set (v); break;
 		case kOsc1Sig:      mOscSig[0].set (v); break;
 		case kOsc2SyncLev:  mSyncLev.set (v); break;
-		case kOsc2Freq:     mOscFreqOct[1].set (std::log2 (v)); break;
+		case kOsc2Freq:     mOscFreqHz[1] = v; updateOscFreq (1); break;
 		case kOsc2Mod:      mOscMod[1].set (v); break;
 		case kOsc2Sig:      mOscSig[1].set (v); break;
 

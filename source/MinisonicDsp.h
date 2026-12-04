@@ -166,6 +166,7 @@ private:
 	void   updateEsCoeffs (Es& es);
 	void   updatePortCoeff ();
 	double kbdTargetVolts () const;
+	void   updateOscFreq (int o);
 
 	double mSampleRate = 44100.0;
 	double mSmoothCoeff = 0.0;
@@ -193,6 +194,8 @@ private:
 	double mDriftSmoothCoeff = 0.0;
 	double mWarmSeconds = 0.0;
 	Smoothed mOscFreqOct[2], mOscMod[2], mOscSig[2], mSyncLev;
+	double mOscFreqHz[2] = { kCalibrationHz, kCalibrationHz / 2.0 };   // the dial, unquantised
+	bool   mOscQuant[2] = { false, false };
 	uint32_t mNoiseState = 0x9E3779B9u;
 	Smoothed mNoiseLevel, mRingLevel;
 	Filter mFilter;

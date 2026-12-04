@@ -87,6 +87,15 @@ void MinisonicEditor::buildViews (CFrame* target)
 		mControls[k.tag] = knob;
 	}
 
+	// ---- SEMI toggles -----------------------------------------------------
+	for (const auto& t : Layout::kSemiToggles)
+	{
+		auto* toggle = new Panel::Toggle (CRect (t.x - 9, t.y - 15, t.x + 9, t.y + 15), this, static_cast<int32_t> (t.tag));
+		toggle->setValueNormalized (static_cast<float> (normalizedOf (t.tag)));
+		target->addView (toggle);
+		mControls[t.tag] = toggle;
+	}
+
 	// ---- ES.1 MANUAL ----------------------------------------------------
 	const double r = Layout::kButtonRadius + 2;
 	auto* hold = new Panel::Button (CRect (Layout::kHoldX - r, Layout::kButtonY - r, Layout::kHoldX + r, Layout::kButtonY + r),
@@ -153,7 +162,8 @@ void MinisonicEditor::valueChanged (CControl* control)
 	// performEdit is what tells the HOST (automation, undo).
 	mController->setParamNormalized (tag, value);
 	mController->performEdit (tag, value);
-	showReadout (tag);
+	// A SEMI toggle: show the FREQ it now plays.
+	showReadout (tag == kOsc1Quant ? kOsc1Freq : (tag == kOsc2Quant ? kOsc2Freq : tag));
 }
 
 void MinisonicEditor::calibrate (int osc)
@@ -199,6 +209,17 @@ void MinisonicEditor::showReadout (ParamID tag)
 		for (auto& ch : u)
 			ch = static_cast<char> (std::toupper (static_cast<unsigned char> (ch)));
 		text += " " + u;
+	}
+	// SEMI on: the dial is snapped, so say what is really played.
+	const bool freq = (tag == kOsc1Freq || tag == kOsc2Freq);
+	const ParamID quant = (tag == kOsc1Freq) ? kOsc1Quant : kOsc2Quant;
+	if (freq && normalizedOf (quant) >= 0.5)
+	{
+		const double hz = quantiseOscHz (paramDef (tag).toPlain (normalizedOf (tag)));
+		char line[64], note[8];
+		noteNameOf (hz, note, sizeof (note));
+		std::snprintf (line, sizeof (line), "%s FREQ  %.2f HZ  %s  (SEMI)", tag == kOsc1Freq ? "OSC1" : "OSC2", hz, note);
+		text = line;
 	}
 	mReadout->setText (text);
 }

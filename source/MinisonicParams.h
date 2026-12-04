@@ -21,6 +21,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 
 namespace Minisonic {
 
@@ -197,6 +198,11 @@ enum Param : ParamID
 	    parameters for late inputs follow kFirstLatePatchParam in jack order. */
 	kPatchFilterIn2,
 
+	/** SEMI toggles: OSC n's FREQ dial snaps to equal-tempered semitones
+	    of A = 440 (quantiseOscHz). Off by default: the dial is continuous. */
+	kOsc1Quant,
+	kOsc2Quant,
+
 	kNumParams,
 
 	/** Standard VST3 bypass. 1000, FAR PAST THE END OF THE TABLE: kParams
@@ -347,6 +353,26 @@ constexpr int    kCalibrationNote = 69;      // A4
 constexpr double kCalibrationHz   = 440.0;
 constexpr double kCalibrationTune = 0.0;     // st: TUNE centred
 constexpr double kCalibrationSpan = 1.0;     // A-A is one octave
+
+/** The SEMI toggle: an oscillator FREQ in Hz moved to the nearest
+    equal-tempered semitone of A = 440. Both the DSP and the readout use it. */
+inline double quantiseOscHz (double hz)
+{
+	if (!(hz > 0.0))
+		return hz;
+	const double semis = std::floor (12.0 * std::log2 (hz / kCalibrationHz) + 0.5);
+	return kCalibrationHz * std::exp2 (semis / 12.0);
+}
+
+/** "A4", "C#3"...: the note a frequency is nearest to (A4 = 440). */
+inline void noteNameOf (double hz, char* out, int size)
+{
+	static const char* const names[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+	const int midi = static_cast<int> (std::floor (12.0 * std::log2 (hz / kCalibrationHz) + 0.5)) + kCalibrationNote;
+	const int octave = (midi >= 0 ? midi / 12 : (midi - 11) / 12) - 1;
+	const int n = ((midi % 12) + 12) % 12;
+	std::snprintf (out, static_cast<size_t> (size), "%s%d", names[n], octave);
+}
 
 /** Enum position names, for the controller's toString and the panel. */
 const char* enumName (ParamID id, int position);

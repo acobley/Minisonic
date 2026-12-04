@@ -106,6 +106,11 @@ struct CalButton { double x, y; int osc; };
 constexpr CalButton kCalButtons[] = { { 318, 147, 0 }, { 318, 322, 1 } };
 constexpr double kCalRadius = 6;
 
+/** The SEMI toggles, one per oscillator, under the A=440 button: lever up
+    = FREQ snaps to semitones (kOsc1Quant / kOsc2Quant). */
+struct Toggle { ParamID tag; double x, y; };
+constexpr Toggle kSemiToggles[] = { { kOsc1Quant, 318, 200 }, { kOsc2Quant, 318, 375 } };
+
 /** The ES lamps, between ATT and DECAY. */
 struct Lamp { double x, y; int es; };
 constexpr Lamp kLamps[] = { { 866, 158, 0 }, { 866, 333, 1 } };
