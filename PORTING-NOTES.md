@@ -139,7 +139,7 @@ The ES lamps are hidden read-only output parameters (`kEs1Live`,
 ## Verification run (4 Dec 2026, on the Mac)
 
 ```sh
-tests/run-tests.sh                                   # 37 checks, all pass
+tests/run-tests.sh                                   # 33 checks, all pass
 ./setup-xcode.sh --no-open
 cmake --build build --config Release --target Minisonic      # validator: 47 passed, 0 failed
 cmake --build build --config Release --target Minisonic-au
