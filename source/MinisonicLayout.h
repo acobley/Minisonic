@@ -96,6 +96,12 @@ constexpr Knob kKnobs[] = {
 	{ kOutputLevel, 1142, 262, 18, Cap::Blue,  "" },
 };
 
+/** The CAL buttons, one per oscillator, between FREQ and MOD: FREQ to
+    A = 440, keyboard TUNE centred, SPAN 1.00 (kCalibrationHz). */
+struct CalButton { double x, y; int osc; };
+constexpr CalButton kCalButtons[] = { { 318, 147, 0 }, { 318, 322, 1 } };
+constexpr double kCalRadius = 6;
+
 /** The ES lamps, between ATT and DECAY. */
 struct Lamp { double x, y; int es; };
 constexpr Lamp kLamps[] = { { 866, 158, 0 }, { 866, 333, 1 } };

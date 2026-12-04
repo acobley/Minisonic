@@ -36,10 +36,15 @@ public:
 	void updateControl (Steinberg::Vst::ParamID tag, Steinberg::Vst::ParamValue normalized);
 
 private:
+	/** The CAL button on oscillator `osc`: its FREQ to A = 440, the
+	    keyboard's TUNE centred and SPAN 1.00 - each a complete edit, so
+	    the host records and can undo it. */
+	void calibrate (int osc);
+
 	/** A cable plugged or pulled on the patch panel. */
 	void patchChanged (int receivingJack, int sourceJack);
 
-	/** "OSC1 FREQ  261.63 HZ" along the foot of the panel. */
+	/** "OSC1 FREQ  440.0 HZ" along the foot of the panel. */
 	void showReadout (Steinberg::Vst::ParamID tag);
 
 	double normalizedOf (Steinberg::Vst::ParamID tag) const;

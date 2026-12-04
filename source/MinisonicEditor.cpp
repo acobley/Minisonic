@@ -99,6 +99,15 @@ void MinisonicEditor::buildViews (CFrame* target)
 		mControls[static_cast<ParamID> (b->getTag ())] = b;
 	}
 
+	// ---- the CAL buttons -------------------------------------------------
+	for (const auto& cb : Layout::kCalButtons)
+	{
+		const double w = 20;
+		const int osc = cb.osc;
+		target->addView (new Panel::ActionButton (CRect (cb.x - w, cb.y - Layout::kCalRadius - 2, cb.x + w, cb.y + Layout::kCalRadius + 14),
+		                                          "A=440", [this, osc] { calibrate (osc); }));
+	}
+
 	// ---- lamps and readout ----------------------------------------------
 	for (const auto& l : Layout::kLamps)
 	{
@@ -137,6 +146,18 @@ void MinisonicEditor::valueChanged (CControl* control)
 	mController->setParamNormalized (tag, value);
 	mController->performEdit (tag, value);
 	showReadout (tag);
+}
+
+void MinisonicEditor::calibrate (int osc)
+{
+	if (!mController)
+		return;
+	const ParamID freq = (osc == 0) ? kOsc1Freq : kOsc2Freq;
+	mController->editFromPanel (freq, paramDef (freq).toNormalized (kCalibrationHz));
+	mController->editFromPanel (kKbdTune, paramDef (kKbdTune).toNormalized (kCalibrationTune));
+	mController->editFromPanel (kKbdSpan, paramDef (kKbdSpan).toNormalized (kCalibrationSpan));
+	if (mReadout)
+		mReadout->setText (osc == 0 ? "OSC1 CALIBRATED  A = 440 HZ" : "OSC2 CALIBRATED  A = 440 HZ");
 }
 
 void MinisonicEditor::patchChanged (int receivingJack, int sourceJack)

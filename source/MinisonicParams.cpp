@@ -12,18 +12,15 @@
 // automation list has no sections.
 //
 // THE CV CONVENTION: internal control voltages are in OCTAVES ("volts" at
-// 1 V/oct). The keyboard puts out 0 V at middle C, so an oscillator whose
-// FREQ dial is at 261.6 Hz plays in tune with CV1 from the keyboard. Audio
+// 1 V/oct). The keyboard puts out 0 V at A4, so an oscillator whose FREQ
+// dial is at 440 Hz plays in tune with CV1 from the keyboard (see
+// kCalibrationHz in MinisonicParams.h). Audio
 // is nominally +-1; gates are 0 or 1 and read through a Schmitt trigger.
 //------------------------------------------------------------------------
 
 #include "MinisonicParams.h"
 
 namespace Minisonic {
-
-namespace {
-constexpr double kMiddleC = 261.6255653;
-}
 
 //------------------------------------------------------------------------
 const ParamDef kParams[kNumParams] = {
@@ -38,14 +35,14 @@ const ParamDef kParams[kNumParams] = {
 	// a quarter tone between keys, 2 an octave every six keys.
 	{kKbdSpan,       "KBD Span",           "x",   ParamType::Float, 0.,     2.,      1.,      0.,      2.,     0},
 
-	{kOsc1Freq,      "OSC1 Freq",          "Hz",  ParamType::Log,   8.,     8000.,   kMiddleC, 8.,     8000.,  0},
+	{kOsc1Freq,      "OSC1 Freq",          "Hz",  ParamType::Log,   8.,     8000.,   kCalibrationHz, 8., 8000., 0},
 	// MOD: the depth of CV2, in octaves per volt. CV1 is unattenuated.
 	{kOsc1Mod,       "OSC1 Mod",           "%",   ParamType::Float, 0.,     100.,    0.,      0.,      1.,     0},
 	{kOsc1Sig,       "OSC1 Sig",           "%",   ParamType::Float, 0.,     100.,    80.,     0.,      1.,     0},
 	// SYNC LEV: how hard OSC2's phase is pulled back on a rising edge at its
 	// SYNC input. 0 = free, 100 = hard sync.
 	{kOsc2SyncLev,   "OSC2 Sync Level",    "%",   ParamType::Float, 0.,     100.,    0.,      0.,      1.,     0},
-	{kOsc2Freq,      "OSC2 Freq",          "Hz",  ParamType::Log,   8.,     8000.,   kMiddleC / 2., 8., 8000., 0},
+	{kOsc2Freq,      "OSC2 Freq",          "Hz",  ParamType::Log,   8.,     8000.,   kCalibrationHz / 2., 8., 8000., 0},
 	{kOsc2Mod,       "OSC2 Mod",           "%",   ParamType::Float, 0.,     100.,    0.,      0.,      1.,     0},
 	{kOsc2Sig,       "OSC2 Sig",           "%",   ParamType::Float, 0.,     100.,    50.,     0.,      1.,     0},
 

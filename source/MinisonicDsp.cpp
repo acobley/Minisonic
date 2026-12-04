@@ -17,8 +17,6 @@ namespace {
     level is not a click, short enough that a dial feels connected. */
 constexpr double kSmoothSeconds = 0.010;
 
-/** The keyboard puts out 0 V at middle C. */
-constexpr int kMiddleCNote = 60;
 
 /** The highest frequency an oscillator or the filter is allowed to reach,
     as a fraction of the sample rate. Past it the polyBLEP correction and
@@ -280,7 +278,7 @@ void MinisonicDsp::allNotesOff ()
 
 double MinisonicDsp::kbdTargetVolts () const
 {
-	return (mLastNote - kMiddleCNote) / 12.0;
+	return (mLastNote - kCalibrationNote) / 12.0;   // 0 V at A4
 }
 
 //------------------------------------------------------------------------

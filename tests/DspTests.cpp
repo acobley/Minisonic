@@ -134,8 +134,8 @@ void testDefaultPatchSound ()
 	renderProbe (dsp, 4800, [&] (float l, float r) { peak = std::max ({peak, (double) std::fabs (l), (double) std::fabs (r)}); });
 	check (peak == 0.0, "default patch, no key: exact silence");
 
-	// A key held for 1 s at middle C, then released.
-	dsp.noteOn (60);
+	// A key held for 1 s at A4, then released.
+	dsp.noteOn (69);
 	double peakL = 0.0, peakR = 0.0, sumSq = 0.0;
 	int n = static_cast<int> (kRate);
 	renderProbe (dsp, n, [&] (float l, float r) {
@@ -144,12 +144,12 @@ void testDefaultPatchSound ()
 		sumSq += 0.5 * (l * l + r * r);
 	});
 	const double peakDb = dbfs (std::max (peakL, peakR));
-	std::printf ("      default patch, middle C: peak %.2f dBFS (L %.2f, R %.2f), RMS %.2f dBFS\n",
+	std::printf ("      default patch, A4: peak %.2f dBFS (L %.2f, R %.2f), RMS %.2f dBFS\n",
 	             peakDb, dbfs (peakL), dbfs (peakR), dbfs (std::sqrt (sumSq / n)));
 	check (peakDb > -14.0 && peakDb < -1.0, "default patch: plays, peak between -14 and -1 dBFS");
 	check (peakL > 0.01 && peakR > 0.01, "default patch: both channels sound (pan 1 and pan 2)");
 
-	dsp.noteOff (60);
+	dsp.noteOff (69);
 	// ES2's decay is 900 ms to -60 dB; after 3 s both are far below that.
 	renderProbe (dsp, static_cast<int> (3.0 * kRate), [] (float, float) {});
 	double tail = 0.0;
@@ -164,38 +164,73 @@ void testPitch ()
 	dsp.setSampleRate (kRate);
 	dsp.reset ();
 
-	dsp.noteOn (60);
-	const double c4 = measureHz (dsp, kJackOsc1Out1, 0.5);
-	std::printf ("      OSC1 at middle C: %.3f Hz\n", c4);
-	check (std::fabs (c4 - 261.626) < 0.3, "OSC1 plays middle C from KBD CV1 at the default FREQ");
+	dsp.noteOn (69);
+	const double a4 = measureHz (dsp, kJackOsc1Out1, 0.5);
+	std::printf ("      OSC1 at A4: %.3f Hz\n", a4);
+	check (std::fabs (a4 - 440.0) < 0.3, "OSC1 plays A4 = 440 Hz from KBD CV1 at the default FREQ");
 
-	dsp.noteOn (72);
-	const double c5 = measureHz (dsp, kJackOsc1Out1, 0.5);
-	check (std::fabs (c5 - 523.251) < 0.6, "an octave up the keyboard is an octave up OSC1");
+	dsp.noteOn (81);
+	const double a5 = measureHz (dsp, kJackOsc1Out1, 0.5);
+	check (std::fabs (a5 - 880.0) < 0.6, "A to A on the keyboard is one octave at OSC1");
 
 	// NEGATIVE CONTROL: the same measurement on a different note must not
-	// pass the middle-C test. A guard that never failed is a guess.
-	dsp.noteOn (61);
-	const double cs4 = measureHz (dsp, kJackOsc1Out1, 0.5);
-	check (!(std::fabs (cs4 - 261.626) < 0.3), "negative control: C#4 is NOT reported as middle C");
+	// pass the A4 test. A guard that never failed is a guess.
+	dsp.noteOn (70);
+	const double bb4 = measureHz (dsp, kJackOsc1Out1, 0.5);
+	check (!(std::fabs (bb4 - 440.0) < 0.3), "negative control: Bb4 is NOT reported as A 440");
 
 	const double osc2 = measureHz (dsp, kJackOsc2Out2, 0.5);
-	check (std::fabs (osc2 - 261.626 * std::pow (2.0, 1.0 / 12.0) / 2.0) < 0.3, "OSC2 defaults an octave below OSC1");
+	check (std::fabs (osc2 - 220.0 * std::pow (2.0, 1.0 / 12.0)) < 0.3, "OSC2 defaults an octave below OSC1");
 
 	// SPAN 0.5: an octave of keys is half an octave of pitch.
 	setPlain (dsp, kKbdSpan, 0.5);
-	dsp.noteOn (72);
+	dsp.noteOn (81);
 	renderProbe (dsp, 2000, [] (float, float) {});
 	const double half = measureHz (dsp, kJackOsc1Out1, 0.5);
-	check (std::fabs (half - 261.626 * std::sqrt (2.0)) < 0.5, "SPAN 0.5 halves the keyboard's octave");
+	check (std::fabs (half - 440.0 * std::sqrt (2.0)) < 0.5, "SPAN 0.5 halves the keyboard's octave");
 	setPlain (dsp, kKbdSpan, 1.0);
 
 	// TUNE +12 st: an octave up.
 	setPlain (dsp, kKbdTune, 12.0);
-	dsp.noteOn (60);
+	dsp.noteOn (69);
 	renderProbe (dsp, 2000, [] (float, float) {});
 	const double up = measureHz (dsp, kJackOsc1Out1, 0.5);
-	check (std::fabs (up - 523.251) < 0.6, "TUNE +12 st moves the keyboard up an octave");
+	check (std::fabs (up - 880.0) < 0.6, "TUNE +12 st moves the keyboard up an octave");
+}
+
+//------------------------------------------------------------------------
+/** What the CAL button does: FREQ to 440, TUNE centred, SPAN 1.00 - from
+    anywhere, the oscillator then plays concert pitch, A to A an octave. */
+void testCalibration ()
+{
+	MinisonicDsp dsp;
+	dsp.setSampleRate (kRate);
+	setPlain (dsp, kOsc2Freq, 97.0);
+	setPlain (dsp, kKbdTune, -7.3);
+	setPlain (dsp, kKbdSpan, 1.6);
+	dsp.reset ();
+
+	// The calibration values go through the table's normalisation, as the
+	// panel sends them.
+	auto cal = [&] (ParamID id, double plain) {
+		const ParamDef& d = paramDef (id);
+		dsp.setParam (id, d.toInternal (d.toNormalized (plain)));
+	};
+	cal (kOsc2Freq, kCalibrationHz);
+	cal (kKbdTune, kCalibrationTune);
+	cal (kKbdSpan, kCalibrationSpan);
+	check (std::fabs (paramDef (kKbdTune).toNormalized (kCalibrationTune) - 0.5) < 1e-12
+	           && std::fabs (paramDef (kKbdSpan).toNormalized (kCalibrationSpan) - 0.5) < 1e-12,
+	       "CAL: TUNE and SPAN land at the centre of their dials");
+
+	dsp.noteOn (kCalibrationNote);
+	renderProbe (dsp, 4800, [] (float, float) {});
+	const double a = measureHz (dsp, kJackOsc2Out1, 0.5);
+	dsp.noteOn (kCalibrationNote - 12);
+	renderProbe (dsp, 4800, [] (float, float) {});
+	const double lowA = measureHz (dsp, kJackOsc2Out1, 0.5);
+	std::printf ("      after CAL: A4 %.3f Hz, A3 %.3f Hz\n", a, lowA);
+	check (std::fabs (a - 440.0) < 0.3 && std::fabs (lowA - 220.0) < 0.2, "CAL: OSC2 plays A = 440, A3 an octave below");
 }
 
 //------------------------------------------------------------------------
@@ -355,6 +390,7 @@ int main ()
 	testParamTable ();
 	testDefaultPatchSound ();
 	testPitch ();
+	testCalibration ();
 	testNoInternalRouting ();
 	testMultRingSync ();
 	testEnvelopes ();

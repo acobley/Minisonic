@@ -11,6 +11,7 @@ jack for every module input and output and **no internal routing**.
 | Date | What |
 |---|---|
 | 4 Dec 2026 | 0.1.0.0: scaffold, DSP, patch panel editor, Windows CMake + Actions workflow. Built and validated on the Mac (VST3 validator 47/47, `auval` passes). Local git only, no remote yet |
+| 4 Dec 2026 | **Calibrated to A = 440** (Andy): the keyboard's 0 V moved from middle C to A4, OSC FREQ defaults 440 / 220 Hz, and a CAL (A=440) button on each oscillator |
 
 ## The decisions
 
@@ -45,8 +46,8 @@ are 0/1 and are read through a Schmitt trigger (high above 0.5, low below
 
 | Module | Controls | Jacks | Notes |
 |---|---|---|---|
-| Keyboard | PORT (glide, 1 ms = off … 5 s), TUNE (±12 st), SPAN (0–2×) | CV1–3 out (same CV), TRIG1–2 out (same gate) | Mono, last-note priority, **single trigger** (legato does not retrigger), CV holds on release. 0 V = middle C |
-| OSC 1, OSC 2 | FREQ (8 Hz–8 kHz, log), MOD (CV2 depth), SIG (level) | CV1 (unattenuated), CV2 (× MOD), OUT1 = **sawtooth**, OUT2 = **square**; OSC2 also SYNC in | polyBLEP. Default FREQ = middle C (OSC1) and an octave below (OSC2), so keyboard CV1 plays in tune |
+| Keyboard | PORT (glide, 1 ms = off … 5 s), TUNE (±12 st), SPAN (0–2×) | CV1–3 out (same CV), TRIG1–2 out (same gate) | Mono, last-note priority, **single trigger** (legato does not retrigger), CV holds on release. **0 V = A4** (note 69) |
+| OSC 1, OSC 2 | FREQ (8 Hz–8 kHz, log), MOD (CV2 depth), SIG (level) | CV1 (unattenuated), CV2 (× MOD), OUT1 = **sawtooth**, OUT2 = **square**; OSC2 also SYNC in | polyBLEP. Default FREQ = 440 Hz (OSC1) and 220 Hz (OSC2), so keyboard CV1 plays concert pitch |
 | SYNC LEV | 0–100 % | — | On a rising edge at OSC2 SYNC, OSC2's phase is multiplied by (1 − level): 100 % is hard sync |
 | Noise | level | NOISE out | White (xorshift) |
 | Ring | level | A, B in, OUT | A × B × level |
@@ -76,8 +77,22 @@ OSC2 OUT2 (square, octave down) → ES2 IN → ES2 OUT → PAN.2
 ENV +E → FILTER CV2      KBD TRIG1 → ES1 TRIG      KBD TRIG2 → ES2 TRIG
 ```
 
-**Measured level**: middle C held, peak **−4.4 dBFS** (L −4.4, R −6.3), RMS
-−11.4 dBFS (`tests/run-tests.sh`).
+**Measured level**: A4 held, peak **−4.7 dBFS** (L −4.7, R −6.5), RMS
+−11.5 dBFS (`tests/run-tests.sh`).
+
+### Calibration: A = 440
+
+`kCalibrationNote` (69), `kCalibrationHz` (440), `kCalibrationTune` (0 st)
+and `kCalibrationSpan` (1.00) in `MinisonicParams.h` are the one statement
+of it, read by the DSP, the panel and the tests. The keyboard puts out 0 V at
+A4, so with TUNE centred and SPAN at 1.00 (A to A on the keyboard = one
+octave) an oscillator whose FREQ reads 440 Hz plays concert pitch.
+
+The **A=440 button** on each oscillator (between FREQ and MOD) sets that
+oscillator's FREQ to 440 Hz, TUNE to the centre and SPAN to 1.00 - three
+ordinary parameter edits, so the host records and can undo them. It is not a
+parameter itself (`Panel::ActionButton`). Measured after CAL from a detuned
+start: A4 439.998 Hz, A3 219.998 Hz.
 
 ## How the patch is stored
 
@@ -139,7 +154,7 @@ The ES lamps are hidden read-only output parameters (`kEs1Live`,
 ## Verification run (4 Dec 2026, on the Mac)
 
 ```sh
-tests/run-tests.sh                                   # 33 checks, all pass
+tests/run-tests.sh                                   # 37 checks, all pass
 ./setup-xcode.sh --no-open
 cmake --build build --config Release --target Minisonic      # validator: 47 passed, 0 failed
 cmake --build build --config Release --target Minisonic-au

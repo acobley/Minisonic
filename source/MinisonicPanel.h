@@ -84,6 +84,25 @@ private:
 };
 
 //------------------------------------------------------------------------
+/** A push button that is not a parameter: it runs an action when
+    released over itself (the CAL buttons). Its label is printed under it. */
+class ActionButton : public VSTGUI::CView
+{
+public:
+	ActionButton (const VSTGUI::CRect& size, const char* label, std::function<void ()> action);
+
+	void draw (VSTGUI::CDrawContext* context) override;
+	void onMouseDownEvent (VSTGUI::MouseDownEvent& event) override;
+	void onMouseUpEvent (VSTGUI::MouseUpEvent& event) override;
+	void onMouseCancelEvent (VSTGUI::MouseCancelEvent& event) override;
+
+private:
+	std::string mLabel;
+	std::function<void ()> mAction;
+	bool mPressed = false;
+};
+
+//------------------------------------------------------------------------
 class Lamp : public VSTGUI::CView
 {
 public:

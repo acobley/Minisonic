@@ -533,6 +533,58 @@ void Button::onMouseCancelEvent (MouseCancelEvent& event)
 }
 
 //------------------------------------------------------------------------
+// ActionButton
+//------------------------------------------------------------------------
+ActionButton::ActionButton (const CRect& size, const char* label, std::function<void ()> action)
+: CView (size)
+, mLabel (label)
+, mAction (std::move (action))
+{
+}
+
+void ActionButton::draw (CDrawContext* context)
+{
+	context->setDrawMode (kAntiAliasing);
+	const CRect v = getViewSize ();
+	// The button sits at the top of the view, the label under it.
+	const CPoint c ((v.left + v.right) / 2.0, v.top + Layout::kCalRadius + 1.5);
+	const double r = Layout::kCalRadius;
+	fillCircle (context, c, r + 1.5, CColor (60, 60, 62, 255));
+	shadedDisc (context, c, r - 0.5, mPressed ? CColor (150, 150, 150, 255) : CColor (230, 230, 230, 255),
+	            mPressed ? CColor (60, 60, 62, 255) : CColor (120, 120, 124, 255));
+	strokeCircle (context, c, r + 1.5, CColor (10, 10, 10, 255), 1.2);
+	drawLettering (context, mLabel, Text::kJack, Palette::kInk, c.x, c.y + r + 8.0);
+	setDirty (false);
+}
+
+void ActionButton::onMouseDownEvent (MouseDownEvent& event)
+{
+	if (!event.buttonState.isLeft ())
+		return;
+	mPressed = true;
+	invalid ();
+	event.consumed = true;
+}
+
+void ActionButton::onMouseUpEvent (MouseUpEvent& event)
+{
+	if (!mPressed)
+		return;
+	mPressed = false;
+	invalid ();
+	if (getViewSize ().pointInside (event.mousePosition) && mAction)
+		mAction ();
+	event.consumed = true;
+}
+
+void ActionButton::onMouseCancelEvent (MouseCancelEvent& event)
+{
+	mPressed = false;
+	invalid ();
+	event.consumed = true;
+}
+
+//------------------------------------------------------------------------
 // Lamp
 //------------------------------------------------------------------------
 Lamp::Lamp (const CRect& size)

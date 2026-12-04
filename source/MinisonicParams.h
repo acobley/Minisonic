@@ -304,6 +304,20 @@ inline int patchSourceOf (double normalized)
 	return (s < 0) ? 0 : (s >= kNumSourcePositions ? kNumSourcePositions - 1 : s);
 }
 
+//------------------------------------------------------------------------
+// CALIBRATION: A = 440.
+//
+// The keyboard puts out 0 V at A4 (MIDI note 69), so an oscillator whose
+// FREQ dial reads 440 Hz, with TUNE centred and SPAN at 1.00 (A to A on the
+// keyboard is one octave at the oscillator), plays concert pitch. The CAL
+// button on each oscillator puts those three controls there - one place,
+// read by the DSP, the panel and the tests.
+//------------------------------------------------------------------------
+constexpr int    kCalibrationNote = 69;      // A4
+constexpr double kCalibrationHz   = 440.0;
+constexpr double kCalibrationTune = 0.0;     // st: TUNE centred
+constexpr double kCalibrationSpan = 1.0;     // A-A is one octave
+
 /** Enum position names, for the controller's toString and the panel. */
 const char* enumName (ParamID id, int position);
 
