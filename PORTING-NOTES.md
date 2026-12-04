@@ -15,6 +15,7 @@ jack for every module input and output and **no internal routing**.
 | 4 Dec 2026 | **Oscillator DRIFT** (Andy): one knob (`kOscDrift`, id 48, default 0) between the oscillators adds a slow per-oscillator wander and a warm-up settle |
 | 4 Dec 2026 | **FILTER IN2** (Andy): a second filter audio input, summed with IN1 (now labelled IN1). Jack 38 (`kJackFilterIn2`) and patch parameter id 49 (`kPatchFilterIn2`), both appended; late inputs are handled by `isLateInputJack` / `kFirstLatePatchParam` |
 | 4 Dec 2026 | **Patch panel moved under the controls** (Andy: too wide). Editor 1640 × 500 → 1230 × 710; jack groups in a 4 × 3 grid; cables never hang below the panel; group titles drawn over cables |
+| 4 Dec 2026 | **Patch panel follows the controls** (Andy): two rows, each jack group under its own module (keyboard + mult, OSC.1/2, noise/ring/filter/ENV, ES/VCA.1/2, manual + output). Editor now 1230 × 660 |
 
 ## The decisions
 
@@ -133,7 +134,7 @@ The ES lamps are hidden read-only output parameters (`kEs1Live`,
 
 ## The editor
 
-1230 × 710 (was 1640 × 500 with the patch panel on the right; moved under the controls at Andy's request, 4 Dec 2026), paths and fills only, all lettering Andy's 70s sci-fi face
+1230 × 660 (was 1640 × 500 with the patch panel on the right; moved under the controls at Andy's request, 4 Dec 2026), paths and fills only, all lettering Andy's 70s sci-fi face
 (`SciFiLettering.h`, lifted from R2Synth). Layout in `MinisonicLayout.h`
 (SDK-free), views in `MinisonicPanel.{h,cpp}`.
 

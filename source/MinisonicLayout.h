@@ -17,12 +17,12 @@ namespace Layout {
 // The patch panel sits UNDER the controls (Andy, 4 Dec 2026: the first
 // layout, with it on the right, was 1640 wide - too wide).
 constexpr int kEditorWidth  = 1230;
-constexpr int kEditorHeight = 710;
+constexpr int kEditorHeight = 660;
 
 struct Rect { double left, top, right, bottom; };
 
 /** The black plate between the two wooden cheeks. */
-constexpr Rect kPlate { 30, 52, 1200, 678 };
+constexpr Rect kPlate { 30, 52, 1200, 628 };
 constexpr double kCheekWidth = 30;
 
 enum class Cap { Red, Green, Yellow, Blue, Black, Grey, Silver };
@@ -112,7 +112,7 @@ constexpr Lamp kLamps[] = { { 866, 158, 0 }, { 866, 333, 1 } };
 //------------------------------------------------------------------------
 // THE PATCH PANEL
 //------------------------------------------------------------------------
-constexpr Rect kPatchPanel { 50, 432, 1180, 650 };
+constexpr Rect kPatchPanel { 50, 432, 1180, 600 };
 
 /** A group of jacks: its box, its title, and its jacks left to right. */
 struct JackGroup
@@ -122,36 +122,32 @@ struct JackGroup
 	int jacks[5];           // kJackNone pads the end
 };
 
-/** Four columns by three rows, filled left to right, top to bottom in
-    kGroups order. */
-constexpr int    kGroupCols = 4;
+/** Two rows, and each group sits under its own module's controls, so the
+    panel reads left to right like the knobs above it (Andy, 4 Dec 2026):
+    keyboard and mult | OSC.1, OSC.2 | noise, ring, filter, ENV |
+    ES/VCA.1, ES/VCA.2 | ES.1 MANUAL, OUTPUT (under PAN and PHONES). */
 constexpr double kGroupHeight = 54;
-constexpr double kRowPitch = 65;
+constexpr double kRowPitch = 70;
 constexpr double kRowTop = kPatchPanel.top + 22;
-constexpr double kColGap = 12;
-constexpr double kColLeft0 = kPatchPanel.left + 11;
-constexpr double kColWidth = (kPatchPanel.right - kPatchPanel.left - 22 - (kGroupCols - 1) * kColGap) / kGroupCols;
 
-constexpr Rect groupRect (int col, int row)
+constexpr Rect groupRect (double left, double right, int row)
 {
-	return { kColLeft0 + col * (kColWidth + kColGap), kRowTop + row * kRowPitch,
-	         kColLeft0 + col * (kColWidth + kColGap) + kColWidth, kRowTop + row * kRowPitch + kGroupHeight };
+	return { left, kRowTop + row * kRowPitch, right, kRowTop + row * kRowPitch + kGroupHeight };
 }
-constexpr Rect groupRectAt (int index) { return groupRect (index % kGroupCols, index / kGroupCols); }
 
 constexpr JackGroup kGroups[] = {
-	{ groupRectAt (0),  "KEYBOARD", { kJackKbdCv1, kJackKbdCv2, kJackKbdCv3, kJackKbdTrig1, kJackKbdTrig2 } },
-	{ groupRectAt (1),  "OSC.1",    { kJackOsc1Cv1, kJackOsc1Cv2, kJackOsc1Out1, kJackOsc1Out2 } },
-	{ groupRectAt (2),  "OSC.2",    { kJackOsc2Cv1, kJackOsc2Cv2, kJackOsc2Sync, kJackOsc2Out1, kJackOsc2Out2 } },
-	{ groupRectAt (3),  "NOISE / EXT", { kJackNoise, kJackExtIn } },
-	{ groupRectAt (4),  "RING",     { kJackRingA, kJackRingB, kJackRingOut } },
-	{ groupRectAt (5),  "ENV.",     { kJackEnvPlus, kJackEnvMinus } },
-	{ groupRectAt (6),  "FILTER",   { kJackFilterIn, kJackFilterIn2, kJackFilterCv1, kJackFilterCv2, kJackFilterOut } },
-	{ groupRectAt (7),  "ES/VCA.1", { kJackEs1Trig, kJackEs1In, kJackEs1Out } },
-	{ groupRectAt (8),  "ES/VCA.2", { kJackEs2Trig, kJackEs2In, kJackEs2Out } },
-	{ groupRectAt (9),  "ES.1 MANUAL", { kJackNone } },
-	{ groupRectAt (10), "MULT",     { kJackMult1, kJackMult2, kJackMult3, kJackMult4 } },
-	{ groupRectAt (11), "OUTPUT",   { kJackPan1, kJackPan2 } },
+	{ groupRect (61, 250, 0),  "KEYBOARD", { kJackKbdCv1, kJackKbdCv2, kJackKbdCv3, kJackKbdTrig1, kJackKbdTrig2 } },
+	{ groupRect (262, 460, 0),  "OSC.1",    { kJackOsc1Cv1, kJackOsc1Cv2, kJackOsc1Out1, kJackOsc1Out2 } },
+	{ groupRect (262, 460, 1),  "OSC.2",    { kJackOsc2Cv1, kJackOsc2Cv2, kJackOsc2Sync, kJackOsc2Out1, kJackOsc2Out2 } },
+	{ groupRect (472, 582, 0),  "NOISE / EXT", { kJackNoise, kJackExtIn } },
+	{ groupRect (594, 775, 0),  "RING",     { kJackRingA, kJackRingB, kJackRingOut } },
+	{ groupRect (667, 775, 1),  "ENV.",     { kJackEnvPlus, kJackEnvMinus } },
+	{ groupRect (472, 655, 1),  "FILTER",   { kJackFilterIn, kJackFilterIn2, kJackFilterCv1, kJackFilterCv2, kJackFilterOut } },
+	{ groupRect (787, 972, 0),  "ES/VCA.1", { kJackEs1Trig, kJackEs1In, kJackEs1Out } },
+	{ groupRect (787, 972, 1),  "ES/VCA.2", { kJackEs2Trig, kJackEs2In, kJackEs2Out } },
+	{ groupRect (984, 1169, 0),  "ES.1 MANUAL", { kJackNone } },
+	{ groupRect (61, 250, 1), "MULT",     { kJackMult1, kJackMult2, kJackMult3, kJackMult4 } },
+	{ groupRect (984, 1169, 1), "OUTPUT",   { kJackPan1, kJackPan2 } },
 };
 constexpr int kNumGroups = static_cast<int> (sizeof (kGroups) / sizeof (kGroups[0]));
 
@@ -208,9 +204,9 @@ inline void jackCentre (const JackGroup& g, int n, double& x, double& y)
 }
 
 /** The two ES.1 MANUAL buttons, in the group with no jacks. */
-constexpr double kManualX = (groupRectAt (9).left + groupRectAt (9).right) / 2.0;
+constexpr double kManualX = (kGroups[9].r.left + kGroups[9].r.right) / 2.0;
 constexpr double kHoldX = kManualX - 30, kTrigX = kManualX + 30;
-constexpr double kButtonY = groupRectAt (9).top + 22.0;
+constexpr double kButtonY = kGroups[9].r.top + 22.0;
 constexpr double kButtonRadius = 10;
 
 } // namespace Layout
