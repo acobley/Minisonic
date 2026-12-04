@@ -25,6 +25,9 @@ public:
 	void PLUGIN_API close () SMTG_OVERRIDE;
 
 	void valueChanged (VSTGUI::CControl* control) SMTG_OVERRIDE;
+	/** A click on a knob or button shows its current value in the readout
+	    at once, before (or without) any movement. */
+	void controlBeginEdit (VSTGUI::CControl* control) SMTG_OVERRIDE;
 
 	/** Every view, into a frame. open() calls it with the real window's
 	    frame; tools/render-editor calls it with one that is never opened,

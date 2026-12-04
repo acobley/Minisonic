@@ -142,7 +142,8 @@ The ES lamps are hidden read-only output parameters (`kEs1Live`,
 - Cables: drag from an empty jack to another to patch; drag a plugged end to
   move it, drop it anywhere else to unplug. Only legal free jacks light up.
 - The line at the bottom left reads out the last control touched or cable
-  made.
+  made. Hovering over a knob, or clicking any knob or button, shows its
+  current value straight away, without moving it (Andy, 4 Dec 2026).
 - `tools/render-editor/build.sh [out-dir]` draws the real editor (same
   `buildViews()`) into PNGs offscreen on the Mac — `docs/editor.png` came from
   it. Needs a Release build first.

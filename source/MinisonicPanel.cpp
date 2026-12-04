@@ -426,6 +426,13 @@ void Knob::onMouseDownEvent (MouseDownEvent& event)
 	event.consumed = true;
 }
 
+void Knob::onMouseEnterEvent (MouseEnterEvent& event)
+{
+	if (mOnHover)
+		mOnHover (getTag ());
+	event.consumed = true;
+}
+
 void Knob::onMouseMoveEvent (MouseMoveEvent& event)
 {
 	if (!mDragging)

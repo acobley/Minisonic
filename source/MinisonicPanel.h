@@ -54,11 +54,17 @@ public:
 	void onMouseUpEvent (VSTGUI::MouseUpEvent& event) override;
 	void onMouseCancelEvent (VSTGUI::MouseCancelEvent& event) override;
 	void onMouseWheelEvent (VSTGUI::MouseWheelEvent& event) override;
+	void onMouseEnterEvent (VSTGUI::MouseEnterEvent& event) override;
+
+	/** Called when the pointer comes over the knob, so the readout can show
+	    its value before it is moved. */
+	void setOnHover (std::function<void (int32_t)> fn) { mOnHover = std::move (fn); }
 
 	CLASS_METHODS (Knob, CControl)
 
 private:
 	Layout::Knob mSpec;
+	std::function<void (int32_t)> mOnHover;
 	bool mDragging = false;
 	VSTGUI::CPoint mLast;
 };

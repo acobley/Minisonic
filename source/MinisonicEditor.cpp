@@ -82,6 +82,7 @@ void MinisonicEditor::buildViews (CFrame* target)
 		auto* knob = new Panel::Knob (k, this);
 		knob->setDefaultValue (static_cast<float> (paramDef (k.tag).defaultNormalized ()));
 		knob->setValueNormalized (static_cast<float> (normalizedOf (k.tag)));
+		knob->setOnHover ([this] (int32_t tag) { showReadout (static_cast<ParamID> (tag)); });
 		target->addView (knob);
 		mControls[k.tag] = knob;
 	}
@@ -132,6 +133,13 @@ void PLUGIN_API MinisonicEditor::close ()
 		frame->forget ();
 		frame = nullptr;
 	}
+}
+
+//------------------------------------------------------------------------
+void MinisonicEditor::controlBeginEdit (CControl* control)
+{
+	if (control)
+		showReadout (static_cast<ParamID> (control->getTag ()));
 }
 
 //------------------------------------------------------------------------
