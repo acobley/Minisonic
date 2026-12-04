@@ -309,6 +309,12 @@ namespace {
 
 /** Drag 220 pixels for the whole travel; shift for a tenth of that. */
 constexpr double kPixelsPerTravel = 220.0;
+/** The OSC FREQ dials cover ten octaves: at 220 px that is over half a
+    semitone a pixel, so they get three times the travel (about 18 cents a
+    pixel, under 2 cents with Shift) - Andy, 4 Dec 2026. */
+constexpr double kPixelsPerTravelOscFreq = 660.0;
+/** Shift: ten times finer, for drag and wheel alike. */
+constexpr double kFineScale = 0.1;
 
 struct CapColours { CColor light, dark; };
 
@@ -440,8 +446,9 @@ void Knob::onMouseMoveEvent (MouseMoveEvent& event)
 	const double dy = mLast.y - event.mousePosition.y;
 	const double dx = event.mousePosition.x - mLast.x;
 	mLast = event.mousePosition;
-	const double scale = event.modifiers.has (ModifierKey::Shift) ? 0.1 : 1.0;
-	const double delta = (dy + dx * 0.5) / kPixelsPerTravel * scale;
+	const double scale = event.modifiers.has (ModifierKey::Shift) ? kFineScale : 1.0;
+	const double travel = (mSpec.tag == kOsc1Freq || mSpec.tag == kOsc2Freq) ? kPixelsPerTravelOscFreq : kPixelsPerTravel;
+	const double delta = (dy + dx * 0.5) / travel * scale;
 	setValueNormalized (static_cast<float> (std::clamp (getValueNormalized () + delta, 0.0, 1.0)));
 	valueChanged ();
 	invalid ();
@@ -469,7 +476,8 @@ void Knob::onMouseCancelEvent (MouseCancelEvent& event)
 
 void Knob::onMouseWheelEvent (MouseWheelEvent& event)
 {
-	const double step = event.modifiers.has (ModifierKey::Shift) ? 0.002 : 0.01;
+	const double coarse = (mSpec.tag == kOsc1Freq || mSpec.tag == kOsc2Freq) ? 0.01 * kPixelsPerTravel / kPixelsPerTravelOscFreq : 0.01;
+	const double step = event.modifiers.has (ModifierKey::Shift) ? coarse * kFineScale : coarse;
 	beginEdit ();
 	setValueNormalized (static_cast<float> (std::clamp (getValueNormalized () + event.deltaY * step, 0.0, 1.0)));
 	valueChanged ();

@@ -138,7 +138,7 @@ The ES lamps are hidden read-only output parameters (`kEs1Live`,
 (`SciFiLettering.h`, lifted from R2Synth). Layout in `MinisonicLayout.h`
 (SDK-free), views in `MinisonicPanel.{h,cpp}`.
 
-- Knobs: drag up/right, shift = fine, double-click = default, scroll wheel.
+- Knobs: drag up/right, **Shift = 10× finer** (drag and wheel), double-click = default, scroll wheel. Full travel is 220 px, except OSC FREQ at 660 px (≈18 cents/px, ≈1.8 with Shift) because it spans ten octaves (Andy, 4 Dec 2026).
 - Cables: drag from an empty jack to another to patch; drag a plugged end to
   move it, drop it anywhere else to unplug. Only legal free jacks light up.
 - The line at the bottom left reads out the last control touched or cable
