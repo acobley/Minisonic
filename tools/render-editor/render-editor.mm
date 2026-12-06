@@ -110,6 +110,16 @@ int main (int argc, char** argv)
 		bay->onMouseCancelEvent (cancel);
 	}
 
+	// The About box, as a click on the wordmark opens it.
+	editor->openAbout ();
+	ok = render (frame, out + "/editor-about.png") && ok;
+	editor->closeAbout ();
+
+	// A preset chosen, then a knob moved: the "*" appears.
+	controller->setParamNormalized (kProgram, presetNormalizedFromIndex (2));
+	controller->setParamNormalized (kOsc1Freq, 0.3);
+	ok = render (frame, out + "/editor-preset.png") && ok;
+
 	controller->editorDestroyed (editor);
 	frame->forget ();
 	VSTGUI::exit ();

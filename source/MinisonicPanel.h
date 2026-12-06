@@ -12,10 +12,14 @@
 //   Lamp       an ES's red LED, its brightness the envelope
 //   PatchBay   the patch panel: jacks, cables, and dragging them
 //   TextLine   one line of lettering that changes (the readout)
+//   PresetDisplay  the preset window in the header
+//   LogoButton the wordmark, as a button that opens the About box
+//   AboutBox   version, build, host and audio settings, over the panel
 //------------------------------------------------------------------------
 
 #pragma once
 
+#include "AboutInfo.h"
 #include "MinisonicLayout.h"
 #include "SciFiLettering.h"
 
@@ -23,6 +27,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace Minisonic {
 namespace Panel {
@@ -200,6 +205,83 @@ private:
 	int  mLiftedReceiving = kJackNone;
 	VSTGUI::CPoint mPointer;
 	int  mHover = kJackNone;
+};
+
+/** The MINISONIC wordmark: heavy strokes, then a thin inline cut in
+    `cutColour` (the ground it sits on). Centred on (cx, cy). */
+void drawWordmark (VSTGUI::CDrawContext* context, VSTGUI::CCoord cx, VSTGUI::CCoord cy,
+                   const VSTGUI::CColor& cutColour);
+
+//------------------------------------------------------------------------
+/** THE PRESET WINDOW (VocalProcessor's): "< 01 CLASSIC BASS * >" on a
+    dark screen. The arrows step through the factory presets (wrapping),
+    a click on the name pops up the whole list. Bound to kProgram, so a
+    choice here is the same program change the host's own menu makes. A
+    "*" follows the name once a knob or cable differs from the preset. */
+class PresetDisplay : public VSTGUI::CControl
+{
+public:
+	PresetDisplay (const VSTGUI::CRect& size, VSTGUI::IControlListener* listener, int32_t tag);
+
+	void setNames (const std::vector<std::string>& names) { mNames = names; invalid (); }
+	void setModified (bool modified) { if (modified != mModified) { mModified = modified; invalid (); } }
+
+	void draw (VSTGUI::CDrawContext* context) override;
+	void onMouseDownEvent (VSTGUI::MouseDownEvent& event) override;
+
+	CLASS_METHODS (PresetDisplay, VSTGUI::CControl)
+
+	int currentIndex () const;
+
+private:
+	void select (int index);
+
+	std::vector<std::string> mNames;
+	bool mModified = false;
+};
+
+//------------------------------------------------------------------------
+/** The wordmark, as a button: draws nothing (the Backdrop paints the
+    wordmark), shows a hand, and a click opens the About box. */
+class LogoButton : public VSTGUI::CView
+{
+public:
+	LogoButton (const VSTGUI::CRect& size, std::function<void ()> onClick);
+	void draw (VSTGUI::CDrawContext* context) override;
+	void onMouseEnterEvent (VSTGUI::MouseEnterEvent& event) override;
+	void onMouseExitEvent (VSTGUI::MouseExitEvent& event) override;
+	void onMouseDownEvent (VSTGUI::MouseDownEvent& event) override;
+	void onMouseUpEvent (VSTGUI::MouseUpEvent& event) override;
+	CLASS_METHODS (LogoButton, VSTGUI::CView)
+
+private:
+	std::function<void ()> mOnClick;
+};
+
+//------------------------------------------------------------------------
+/** THE ABOUT BOX (WornVinyl's, by way of VocalProcessor). Covers the
+    whole editor: dims the panel, draws a module-style box with the
+    wordmark and the rows from AboutInfo.h, and swallows every mouse event
+    so nothing underneath can be touched while it is up. Any click closes
+    it (as does Escape - the editor's keyboard hook). Kept in the frame for
+    the editor's life and shown / hidden, never removed: it closes from
+    inside its own mouse handler. */
+class AboutBox : public VSTGUI::CView
+{
+public:
+	AboutBox (const VSTGUI::CRect& size, std::function<void ()> onClose);
+	void setRows (std::vector<About::Row> rows);
+	const std::vector<About::Row>& getRows () const { return mRows; }
+	void draw (VSTGUI::CDrawContext* context) override;
+	void onMouseDownEvent (VSTGUI::MouseDownEvent& event) override;
+	void onMouseUpEvent (VSTGUI::MouseUpEvent& event) override;
+	void onMouseMoveEvent (VSTGUI::MouseMoveEvent& event) override;
+	void onMouseWheelEvent (VSTGUI::MouseWheelEvent& event) override;
+	CLASS_METHODS (AboutBox, VSTGUI::CView)
+
+private:
+	std::function<void ()> mOnClose;
+	std::vector<About::Row> mRows;
 };
 
 } // namespace Panel

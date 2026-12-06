@@ -5,6 +5,7 @@
 #include "MinisonicController.h"
 #include "MinisonicDsp.h"
 #include "MinisonicEditor.h"
+#include "MinisonicIDs.h"
 
 #include "base/source/fstreamer.h"
 #include "pluginterfaces/base/ustring.h"
@@ -115,6 +116,19 @@ tresult PLUGIN_API MinisonicController::initialize (FUnknown* context)
 	if (result != kResultOk)
 		return result;
 
+	// What the host calls itself, for the About box. Under the Audio Unit
+	// wrapper this is the wrapper's own name - see AboutInfo.h.
+	if (FUnknownPtr<IHostApplication> host (context); host)
+	{
+		String128 name = {};
+		if (host->getName (name) == kResultOk)
+		{
+			char ascii[128];
+			UString (name, 128).toAscii (ascii, sizeof ascii);
+			mHostName = ascii;
+		}
+	}
+
 	for (int i = 0; i < kParamCount; ++i)
 	{
 		// THE PATCH IS NOT AUTOMATABLE: a cable that moved on its own at a
@@ -213,6 +227,34 @@ tresult PLUGIN_API MinisonicController::setComponentState (IBStream* state)
 	setParamNormalized (kProgram, presetNormalizedFromIndex (program));
 	mRestoring = false;
 	return kResultOk;
+}
+
+//------------------------------------------------------------------------
+tresult PLUGIN_API MinisonicController::notify (IMessage* message)
+{
+	if (message == nullptr)
+		return kInvalidArgument;
+	if (std::strcmp (message->getMessageID (), kAudioSettingsMessage) == 0)
+	{
+		IAttributeList* attrs = message->getAttributes ();
+		double sampleRate = 0.0;
+		if (attrs && attrs->getFloat (kSampleRateAttribute, sampleRate) == kResultOk && sampleRate > 1000.0)
+		{
+			About::AudioSettings a;
+			a.known      = true;
+			a.sampleRate = sampleRate;
+			int64 v = 0;
+			if (attrs->getInt (kMaxBlockAttribute, v) == kResultOk)    a.maxBlock = static_cast<int> (v);
+			if (attrs->getInt (kSampleBitsAttribute, v) == kResultOk)  a.sampleBits = static_cast<int> (v);
+			if (attrs->getInt (kProcessModeAttribute, v) == kResultOk) a.processMode = static_cast<int> (v);
+			if (attrs->getInt (kChannelsAttribute, v) == kResultOk)    a.channels = static_cast<int> (v);
+			mAudio = a;
+			for (auto* editor : mEditors)
+				editor->audioSettingsChanged ();
+		}
+		return kResultOk;
+	}
+	return EditControllerEx1::notify (message);
 }
 
 //------------------------------------------------------------------------

@@ -8,10 +8,14 @@
 // built. Each check prints PASS/FAIL; the exit code is the failure count.
 //------------------------------------------------------------------------
 
+#include "AboutInfo.h"
 #include "MinisonicDsp.h"
+#include "MinisonicLayout.h"
 #include "MinisonicParams.h"
 #include "MinisonicPresets.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -674,6 +678,89 @@ void testRobustness ()
 	check (maxStep < 0.01, "knob smoothing: no step larger than 1 % per sample");
 }
 
+//------------------------------------------------------------------------
+bool allDrawable (const std::string& s)
+{
+	for (uint32_t c : Lettering::codePoints (s))
+		if (c != ' ' && Lettering::glyphFor (c) == nullptr)
+			return false;
+	return true;
+}
+
+/** The header (preset window, wordmark button) and the About box: every
+    preset name fits the window, and every About row fits the box at its
+    worst. */
+void testHeaderAndAbout ()
+{
+	using namespace Layout;
+	using namespace About;
+	std::printf ("\n-- the preset window and the About box\n");
+
+	const Rect logo = logoRect ();
+	const double half = Lettering::width ("MINISONIC", kTextWordmark) / 2.0;
+	check (logo.left <= kWordmarkX - half && logo.right >= kWordmarkX + half
+	           && logo.top <= kWordmarkY - kTextWordmark.height () / 2.0
+	           && logo.bottom >= kWordmarkY + kTextWordmark.height () / 2.0,
+	       "the wordmark's button covers MINISONIC");
+	check (logo.right < kPresetDisplay.left - 40 && kPresetDisplay.right <= kEditorWidth - 4
+	           && kPresetDisplay.bottom < kPlate.top - 4,
+	       "the preset window sits in the header, clear of the wordmark and the plate");
+	const double nameRoom = (kPresetDisplay.right - kPresetDisplay.left) / 2.0 - kPresetArrowZone - 8.0;
+	bool namesFit = true;
+	for (int i = 0; i < factoryPresetCount (); ++i)
+	{
+		std::string n = std::string (factoryPresetName (i)) + " *";
+		for (auto& c : n)
+			c = static_cast<char> (std::toupper (static_cast<unsigned char> (c)));
+		// centred 8 px right of the middle; the number takes ~20 px on the left
+		if (Lettering::width (n, kTextPresetName) / 2.0 > nameRoom - 24.0 || !allDrawable (n))
+		{
+			namesFit = false;
+			std::printf ("      too wide: %s\n", n.c_str ());
+		}
+	}
+	check (namesFit, "every preset name (with its *) fits the preset window");
+
+	const std::string dev = "/Users/andy/DXi-DEv/Minisonic/build/VST3/Release/Minisonic.vst3";
+	check (bundlePath (dev + "/Contents/MacOS/Minisonic") == dev, "the VST3 bundle is found from its binary");
+	check (bundlePath ("/Library/Audio/Plug-Ins/Components/Minisonic.component/Contents/Resources/"
+	                   "plugin.vst3/Contents/MacOS/Minisonic")
+	           == "/Library/Audio/Plug-Ins/Components/Minisonic.component",
+	       "under the AU wrapper the .component is what is named");
+
+	std::string deep = "/Volumes/Projects";
+	for (int i = 0; i < 20; ++i)
+		deep += "/a-very-long-folder-name-" + std::to_string (i);
+	deep += "/Minisonic.vst3";
+	Info info;
+	info.version = "22.22.222.2222";
+	info.commit = "abcdef0"; info.branch = "feature/a-rather-long-branch"; info.dirty = true;
+	info.audio = { true, 192000.0, 8192, 64, 2, 2 };
+	info.hostName = "Steinberg Cubase Pro 14.0.30";
+	info.processName = "Cubase 14";
+	info.binaryPath = deep + "/Contents/MacOS/Minisonic";
+	const auto rs = rows (info);
+	bool fits = rs.size () == 8;
+	const double labelRoom = kAboutValueX - kAboutLabelX - 10.0;
+	for (const auto& r : rs)
+	{
+		fits = fits && Lettering::width (r.label, kTextAboutLabel) <= labelRoom && allDrawable (r.label);
+		for (const auto& l : r.lines)
+			fits = fits && textWidth (l) <= kAboutValueW && allDrawable (l);
+	}
+	check (fits, "all eight About rows fit the box, labels and values");
+	const double lastY = rowCentreY (rs, rs.size () - 1)
+	                     + kAboutLineGap * static_cast<double> (rs.back ().lines.size () - 1);
+	check (lastY + 10.0 < kAboutFooterY - 16.0, "the About rows clear the footer");
+	const double boxW = (kAboutBox.right - kAboutBox.left) - 48.0;
+	std::printf ("      tagline %.0f px of %.0f\n", textWidth (kAboutTagline), boxW);
+	check (textWidth (kAboutTagline) <= boxW && allDrawable (kAboutTagline), "the About tagline fits");
+	check (Lettering::width (kAboutFooter, kTextAboutNote) <= boxW && allDrawable (kAboutFooter), "the About footer fits");
+	check (Lettering::width ("MINISONIC", kTextWordmark) <= boxW
+	           && kAboutWordmarkY + kTextWordmark.height () / 2.0 < kAboutBox.top + 62.0,
+	       "the wordmark fits the About box's header band");
+}
+
 } // anonymous namespace
 
 //------------------------------------------------------------------------
@@ -692,6 +779,7 @@ int main ()
 	testPresets ();
 	testEnvelopes ();
 	testRobustness ();
+	testHeaderAndAbout ();
 	std::printf ("\n%s: %d failure(s)\n", gFailures ? "FAILED" : "ALL PASSED", gFailures);
 	return gFailures;
 }

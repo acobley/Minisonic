@@ -10,6 +10,7 @@
 #pragma once
 
 #include "MinisonicParams.h"
+#include "SciFiLettering.h"
 
 namespace Minisonic {
 namespace Layout {
@@ -231,6 +232,56 @@ constexpr double kHoldX = 885, kTrigX = 968;
 constexpr double kButtonY = 268;
 constexpr double kButtonRadius = 8;
 constexpr double kButtonLabelDx = -30;
+
+//------------------------------------------------------------------------
+// The header strip above the plate: the wordmark (a click opens the About
+// box) and the preset window to its right (Andy, 6 Dec 2026: "a preset
+// window similar to VocalProcessor, and an About box similar to WornVinyl").
+//------------------------------------------------------------------------
+constexpr Lettering::Style kTextWordmark { 24.0, 1.7, 1.2 };
+constexpr double kWordmarkX = (kPlate.left + kPlate.right) / 2.0;   // its centre
+constexpr double kWordmarkY = 27.0;
+
+/** The wordmark's clickable area. */
+inline Rect logoRect ()
+{
+	const double half = Lettering::width ("MINISONIC", kTextWordmark) / 2.0;
+	return { kWordmarkX - half - 8, 6, kWordmarkX + half + 8, 46 };
+}
+
+/** The preset window: < 01 CLASSIC BASS * >, arrows step, the name pops
+    up the whole list. Right of the wordmark, over the right-hand screws. */
+constexpr Rect kPresetDisplay { 900, 12, 1196, 40 };
+constexpr double kPresetArrowZone = 28;
+constexpr Lettering::Style kTextPresetNumber { 6.1, Lettering::kRegular };
+constexpr Lettering::Style kTextPresetName   { 8.0, Lettering::kBold };
+constexpr Lettering::Style kTextPresetLabel  { 6.0, Lettering::kRegular };
+
+//------------------------------------------------------------------------
+// The About box - clicking the wordmark opens it over the whole panel; a
+// click anywhere, or Escape, closes it. See AboutInfo.h for what is in it.
+// WornVinyl's (by way of VocalProcessor), centred on this panel.
+//------------------------------------------------------------------------
+constexpr Rect   kAboutBox       { (kEditorWidth - 620) / 2, (kEditorHeight - 400) / 2,
+                                   (kEditorWidth + 620) / 2, (kEditorHeight + 400) / 2 };   // 620 x 400
+constexpr double kAboutLabelX    = kAboutBox.left + 32;
+constexpr double kAboutValueX    = kAboutBox.left + 182;
+constexpr double kAboutValueW    = kAboutBox.right - 32 - kAboutValueX;
+constexpr double kAboutWordmarkY = kAboutBox.top + 32;    // the wordmark's centre, in the box's header band
+constexpr double kAboutTaglineY  = kAboutBox.top + 78;
+constexpr double kAboutFirstRowY = kAboutBox.top + 118;   // the first row's centre
+constexpr double kAboutRowGap    = 26;                    // row to row
+constexpr double kAboutLineGap   = 17;                    // a wrapped value's lines
+constexpr double kAboutFooterY   = kAboutBox.bottom - 24;
+constexpr int    kAboutPathLines = 3;                     // most lines a path may take
+constexpr Lettering::Style kTextAboutLabel { 6.1, Lettering::kBold };
+constexpr Lettering::Style kTextAboutValue { 6.7, Lettering::kRegular };
+constexpr Lettering::Style kTextAboutNote  { 5.4, Lettering::kRegular };
+static_assert (kAboutBox.left >= 0 && kAboutBox.right <= kEditorWidth && kAboutBox.bottom <= kEditorHeight,
+               "the About box is on the panel");
+
+constexpr const char* kAboutTagline = "PATCHABLE MONOSYNTH \xC2\xB7 AFTER G.D. SHAW, PRACTICAL ELECTRONICS 1975";
+constexpr const char* kAboutFooter  = "CLICK ANYWHERE OR PRESS ESC TO CLOSE";
 
 } // namespace Layout
 } // namespace Minisonic

@@ -4,11 +4,13 @@
 
 #pragma once
 
+#include "AboutInfo.h"
 #include "MinisonicParams.h"
 #include "MinisonicPresets.h"
 
 #include "public.sdk/source/vst/vsteditcontroller.h"
 
+#include <string>
 #include <vector>
 
 namespace Minisonic {
@@ -45,6 +47,14 @@ public:
 	    the patch cables, which change in one step rather than a drag. */
 	void editFromPanel (Steinberg::Vst::ParamID tag, Steinberg::Vst::ParamValue value);
 
+	/** The processor's audio settings (kAudioSettingsMessage). */
+	Steinberg::tresult PLUGIN_API notify (Steinberg::Vst::IMessage* message) SMTG_OVERRIDE;
+
+	/** For the About box: how the processor is being run, and what the
+	    host calls itself. */
+	const About::AudioSettings& getAudioSettings () const { return mAudio; }
+	const std::string& getHostName () const { return mHostName; }
+
 	void editorAttached (Steinberg::Vst::EditorView* editor) SMTG_OVERRIDE;
 	void editorRemoved (Steinberg::Vst::EditorView* editor) SMTG_OVERRIDE;
 
@@ -61,6 +71,8 @@ private:
 
 	std::vector<MinisonicEditor*> mEditors;
 	bool mRestoring = false;
+	About::AudioSettings mAudio;
+	std::string mHostName;
 };
 
 } // namespace Minisonic

@@ -38,6 +38,15 @@ public:
 	    automation, a project load, the host's own editor. */
 	void updateControl (Steinberg::Vst::ParamID tag, Steinberg::Vst::ParamValue normalized);
 
+	/** From the controller, when the processor has reported new audio
+	    settings: an open About box shows them at once. */
+	void audioSettingsChanged ();
+
+	// The About box: the wordmark opens it, any click or Escape closes it.
+	void openAbout ();
+	void closeAbout ();
+	bool isAboutOpen () const;
+
 private:
 	/** The CAL button on oscillator `osc`: its FREQ to A = 440, the
 	    keyboard's TUNE centred and SPAN 1.00 - each a complete edit, so
@@ -52,6 +61,13 @@ private:
 
 	double normalizedOf (Steinberg::Vst::ParamID tag) const;
 
+	/** The preset window's "*": does any knob, switch or cable differ from
+	    the preset it names? */
+	void updateModified ();
+
+	About::Info aboutInfo () const;
+	void refreshAbout ();
+
 	MinisonicController* mController = nullptr;
 
 	// Raw pointers to views the FRAME owns; close() forgets them all.
@@ -59,6 +75,19 @@ private:
 	Panel::PatchBay* mPatchBay = nullptr;
 	Panel::Lamp*     mLamps[2] = { nullptr, nullptr };
 	Panel::TextLine* mReadout = nullptr;
+	Panel::PresetDisplay* mPreset = nullptr;
+	Panel::LogoButton* mLogo = nullptr;
+	Panel::AboutBox* mAbout = nullptr;
+
+	/** Escape closes the About box: a hook on the frame, because the box
+	    never has keyboard focus. */
+	struct EscapeHook : VSTGUI::IKeyboardHook
+	{
+		MinisonicEditor* editor = nullptr;
+		void onKeyboardEvent (VSTGUI::KeyboardEvent& event, VSTGUI::CFrame* frame) override;
+	};
+	EscapeHook mEscapeHook;
+	VSTGUI::CFrame* mHookedFrame = nullptr;
 
 	/** Set while the controller pushes a value INTO a control, so
 	    valueChanged does not send it straight back out as an edit. */

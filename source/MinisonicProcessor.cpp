@@ -87,12 +87,33 @@ tresult PLUGIN_API MinisonicProcessor::setupProcessing (ProcessSetup& setup)
 	return AudioEffect::setupProcessing (setup);
 }
 
+//------------------------------------------------------------------------
+/** For the About box (MinisonicIDs.h): the setup the host has just given
+    us, from setActive - the UI thread, where a message is delivered. */
+void MinisonicProcessor::sendAudioSettings ()
+{
+	if (IPtr<IMessage> message = owned (allocateMessage ()))
+	{
+		message->setMessageID (kAudioSettingsMessage);
+		auto* attrs = message->getAttributes ();
+		SpeakerArrangement arrangement = SpeakerArr::kStereo;
+		getBusArrangement (kOutput, 0, arrangement);
+		attrs->setFloat (kSampleRateAttribute, processSetup.sampleRate);
+		attrs->setInt (kMaxBlockAttribute, processSetup.maxSamplesPerBlock);
+		attrs->setInt (kSampleBitsAttribute, processSetup.symbolicSampleSize == kSample64 ? 64 : 32);
+		attrs->setInt (kProcessModeAttribute, processSetup.processMode);
+		attrs->setInt (kChannelsAttribute, SpeakerArr::getChannelCount (arrangement));
+		sendMessage (message);
+	}
+}
+
 tresult PLUGIN_API MinisonicProcessor::setActive (TBool state)
 {
 	if (state)
 	{
 		mDsp.reset ();
 		mLastLamp[0] = mLastLamp[1] = -1.0;
+		sendAudioSettings ();
 	}
 	else
 	{

@@ -441,6 +441,26 @@ endif()
 target_compile_options(${PLUGIN_NAME} PRIVATE ${PORT_FINITE_MATH_FLAGS})
 target_include_directories(${PLUGIN_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/source")
 
+# The About box names the git commit it was built from. A custom target runs
+# cmake-git-version.cmake on every build (so a new commit shows up without
+# re-configuring); it rewrites the header only when it changes. It is also
+# run once here, so the header exists before the first build. (WornVinyl's,
+# by way of VocalProcessor.)
+find_package(Git QUIET)
+set(MINISONIC_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(MINISONIC_GIT_HEADER "${MINISONIC_GENERATED_DIR}/MinisonicGitVersion.h")
+set(_ms_git_cmd "${CMAKE_COMMAND}" "-DSRC=${CMAKE_CURRENT_SOURCE_DIR}" "-DOUT=${MINISONIC_GIT_HEADER}"
+    "-DGIT_EXECUTABLE=${GIT_EXECUTABLE}" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake-git-version.cmake")
+file(MAKE_DIRECTORY "${MINISONIC_GENERATED_DIR}")
+execute_process(COMMAND ${_ms_git_cmd})
+add_custom_target(MinisonicGitVersion
+    COMMAND ${_ms_git_cmd}
+    BYPRODUCTS "${MINISONIC_GIT_HEADER}"
+    COMMENT "Minisonic: stamping the git commit for the About box"
+    VERBATIM)
+add_dependencies(${PLUGIN_NAME} MinisonicGitVersion)
+target_include_directories(${PLUGIN_NAME} PRIVATE "${MINISONIC_GENERATED_DIR}")
+
 target_link_libraries(${PLUGIN_NAME}
     PRIVATE
         sdk

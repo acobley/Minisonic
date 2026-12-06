@@ -22,11 +22,11 @@ for l in "$LIB"/libvstgui.a "$LIB"/libsdk.a; do
 done
 
 c++ -std=c++17 -O1 -w -arch "$ARCH" -DRELEASE=1 -fno-finite-math-only \
-	-I"$ROOT/source" -I"$SDK" -I"$SDK/vstgui4" \
+	-I"$ROOT/source" -I"$ROOT/build/generated" -I"$SDK" -I"$SDK/vstgui4" \
 	"$HERE/render-editor.mm" \
 	"$ROOT/source/MinisonicEditor.cpp" "$ROOT/source/MinisonicPanel.cpp" \
 	"$ROOT/source/MinisonicController.cpp" "$ROOT/source/MinisonicParams.cpp" \
-	"$ROOT/source/MinisonicDsp.cpp" \
+	"$ROOT/source/MinisonicDsp.cpp" "$ROOT/source/MinisonicPresets.cpp" \
 	"$SDK/public.sdk/source/main/moduleinit.cpp" \
 	-L"$LIB" -lvstgui_support -lvstgui -lsdk -lsdk_common -lbase -lpluginterfaces \
 	-framework Cocoa -framework CoreGraphics -framework CoreText -framework QuartzCore \

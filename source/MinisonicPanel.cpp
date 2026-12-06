@@ -3,9 +3,12 @@
 //------------------------------------------------------------------------
 
 #include "MinisonicPanel.h"
+#include "MinisonicPresets.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <map>
 #include <vector>
 
@@ -31,7 +34,6 @@ const CColor kScrew      (120, 120, 120, 255);
 } // namespace Palette
 
 namespace Text {
-const Lettering::Style kWordmark { 24.0, 1.7, 1.2 };
 const Lettering::Style kTitle    { 9.5, Lettering::kBold };
 const Lettering::Style kLabel    { 7.5, Lettering::kRegular };
 const Lettering::Style kJack     { 5.8, Lettering::kRegular };
@@ -220,6 +222,26 @@ void drawScrew (CDrawContext* context, const CPoint& c)
 
 } // anonymous namespace
 
+void drawWordmark (CDrawContext* context, CCoord cx, CCoord cy, const CColor& cutColour)
+{
+	const std::string name = "MINISONIC";
+	const auto& style = Layout::kTextWordmark;
+	drawLettering (context, name, style, Palette::kInk, cx, cy);
+	Lettering::Style cut = style;
+	cut.weight = 0.32;
+	// The cut is the same paths at a thin weight: the advance must use
+	// the WORDMARK's weight, so it is drawn glyph by glyph centred on
+	// the same layout.
+	const double width = Lettering::width (name, style);
+	const auto placed = Lettering::layout (name, style);
+	for (const auto& p : placed)
+	{
+		std::string one (1, static_cast<char> (p.code));
+		const double gx = cx - width / 2.0 + (p.x + style.weight / 2.0 - cut.weight / 2.0) * style.scale ();
+		drawLettering (context, one, cut, cutColour, gx, cy, Align::Left);
+	}
+}
+
 void Backdrop::draw (CDrawContext* context)
 {
 	context->setDrawMode (kAntiAliasing);
@@ -229,24 +251,7 @@ void Backdrop::draw (CDrawContext* context)
 	context->drawRect (all, kDrawFilled);
 
 	// ---- the wordmark: heavy strokes, then a thin inline cut ------------
-	{
-		const std::string name = "MINISONIC";
-		const double cx = (Layout::kPlate.left + Layout::kPlate.right) / 2.0;
-		drawLettering (context, name, Text::kWordmark, Palette::kInk, cx, 27.0);
-		Lettering::Style cut = Text::kWordmark;
-		cut.weight = 0.32;
-		// The cut is the same paths at a thin weight: the advance must use
-		// the WORDMARK's weight, so it is drawn glyph by glyph centred on
-		// the same layout.
-		const double width = Lettering::width (name, Text::kWordmark);
-		const auto placed = Lettering::layout (name, Text::kWordmark);
-		for (const auto& p : placed)
-		{
-			std::string one (1, static_cast<char> (p.code));
-			const double gx = cx - width / 2.0 + (p.x + Text::kWordmark.weight / 2.0 - cut.weight / 2.0) * Text::kWordmark.scale ();
-			drawLettering (context, one, cut, Palette::kGround, gx, 27.0, Align::Left);
-		}
-	}
+	drawWordmark (context, Layout::kWordmarkX, Layout::kWordmarkY, Palette::kGround);
 
 	// ---- the wooden cheeks --------------------------------------------
 	for (int side = 0; side < 2; ++side)
@@ -1011,6 +1016,254 @@ void PatchBay::onMouseCancelEvent (MouseCancelEvent& event)
 	invalid ();
 	event.consumed = true;
 }
+
+//------------------------------------------------------------------------
+// PresetDisplay
+//------------------------------------------------------------------------
+namespace {
+const CColor kScreen      (6, 6, 7, 255);
+const CColor kScreenEdge  (90, 88, 84, 255);
+const CColor kAmber       (240, 196, 80, 255);
+const CColor kAmberDim    (150, 118, 48, 255);
+
+void roundRect (CDrawContext* context, const CRect& r, CCoord radius, const CColor* fill,
+                const CColor* stroke = nullptr, CCoord strokeWidth = 1.)
+{
+	auto path = owned (context->createGraphicsPath ());
+	if (!path)
+		return;
+	path->addRoundRect (r, radius);
+	if (fill)
+	{
+		context->setFillColor (*fill);
+		context->drawGraphicsPath (path, CDrawContext::kPathFilled);
+	}
+	if (stroke)
+	{
+		context->setFrameColor (*stroke);
+		context->setLineWidth (strokeWidth);
+		context->setLineStyle (kLineSolid);
+		context->drawGraphicsPath (path, CDrawContext::kPathStroked);
+	}
+}
+
+/** A chevron pointing right, or left. */
+void chevron (CDrawContext* context, double x, double y, double h, bool right, const CColor& colour, CCoord width)
+{
+	auto path = owned (context->createGraphicsPath ());
+	if (!path)
+		return;
+	const double d = right ? 1.0 : -1.0;
+	path->beginSubpath (CPoint (x - d * h * 0.45, y - h));
+	path->addLine (CPoint (x + d * h * 0.45, y));
+	path->addLine (CPoint (x - d * h * 0.45, y + h));
+	context->setFrameColor (colour);
+	context->setLineWidth (width);
+	context->setLineStyle (roundLine ());
+	context->drawGraphicsPath (path, CDrawContext::kPathStroked);
+}
+
+std::string upper (std::string s)
+{
+	for (auto& c : s)
+		c = static_cast<char> (std::toupper (static_cast<unsigned char> (c)));
+	return s;
+}
+} // anonymous namespace
+
+PresetDisplay::PresetDisplay (const CRect& size, IControlListener* listener, int32_t tag)
+: CControl (size, listener, tag)
+{
+}
+
+int PresetDisplay::currentIndex () const
+{
+	return presetIndexFromNormalized (getValueNormalized ());
+}
+
+void PresetDisplay::select (int index)
+{
+	const int n = static_cast<int> (mNames.size ());
+	if (n < 1)
+		return;
+	index = (index % n + n) % n;
+	beginEdit ();
+	setValueNormalized (static_cast<float> (presetNormalizedFromIndex (index)));
+	valueChanged ();
+	endEdit ();
+	mModified = false;
+	invalid ();
+}
+
+void PresetDisplay::draw (CDrawContext* context)
+{
+	const CRect r = getViewSize ();
+	context->setDrawMode (kAntiAliasing | kNonIntegralMode);
+	roundRect (context, r, 3., &kScreen, &kScreenEdge, 1.);
+
+	const double cy = (r.top + r.bottom) / 2.0;
+	const double zone = Layout::kPresetArrowZone;
+	chevron (context, r.left + zone / 2., cy, 6.0, false, kAmber, 1.8);
+	chevron (context, r.right - zone / 2., cy, 6.0, true, kAmber, 1.8);
+	context->setFillColor (CColor (60, 58, 55, 255));
+	context->drawRect (CRect (r.left + zone, r.top + 5, r.left + zone + 1, r.bottom - 5), kDrawFilled);
+	context->drawRect (CRect (r.right - zone - 1, r.top + 5, r.right - zone, r.bottom - 5), kDrawFilled);
+
+	const int i = currentIndex ();
+	std::string name = (i >= 0 && i < static_cast<int> (mNames.size ())) ? mNames[static_cast<size_t> (i)] : "";
+	if (mModified)
+		name += " *";
+	char number[8];
+	std::snprintf (number, sizeof number, "%02d", i + 1);
+	drawLettering (context, number, Layout::kTextPresetNumber, kAmberDim, r.left + zone + 6., cy, Align::Left);
+	drawLettering (context, upper (name), Layout::kTextPresetName, kAmber, (r.left + r.right) / 2. + 8., cy,
+	               Align::Centre);
+	setDirty (false);
+}
+
+void PresetDisplay::onMouseDownEvent (MouseDownEvent& event)
+{
+	if (!event.buttonState.isLeft ())
+		return;
+	const CRect r = getViewSize ();
+	const double x = event.mousePosition.x;
+	if (x < r.left + Layout::kPresetArrowZone)
+		select (currentIndex () - 1);
+	else if (x > r.right - Layout::kPresetArrowZone)
+		select (currentIndex () + 1);
+	else if (getFrame () != nullptr)
+	{
+		// The whole list, as a pop-up menu under the name.
+		auto* menu = new COptionMenu (r, nullptr, -1);
+		for (const auto& n : mNames)
+			menu->addEntry (n.c_str ());
+		menu->setValue (static_cast<float> (currentIndex ()));
+		SharedPointer<PresetDisplay> self (this);
+		menu->popup (getFrame (), CPoint (r.left, r.bottom), [self] (COptionMenu* m) {
+			self->select (m->getLastResult ());
+		});
+		menu->forget ();
+	}
+	event.consumed = true;
+}
+
+//------------------------------------------------------------------------
+// LogoButton
+//------------------------------------------------------------------------
+LogoButton::LogoButton (const CRect& size, std::function<void ()> onClick)
+: CView (size)
+, mOnClick (std::move (onClick))
+{
+	setMouseEnabled (true);
+	setTransparency (true);
+}
+
+void LogoButton::draw (CDrawContext*)
+{
+	setDirty (false);   // the Backdrop paints the wordmark
+}
+
+void LogoButton::onMouseEnterEvent (MouseEnterEvent& event)
+{
+	if (auto* frame = getFrame ())
+		frame->setCursor (kCursorHand);
+	event.consumed = true;
+}
+
+void LogoButton::onMouseExitEvent (MouseExitEvent& event)
+{
+	if (auto* frame = getFrame ())
+		frame->setCursor (kCursorDefault);
+	event.consumed = true;
+}
+
+void LogoButton::onMouseDownEvent (MouseDownEvent& event)
+{
+	if (event.buttonState.isLeft ())
+	{
+		if (auto* frame = getFrame ())
+			frame->setCursor (kCursorDefault);   // the box covers us now
+		if (mOnClick)
+			mOnClick ();
+	}
+	event.consumed = true;
+}
+
+void LogoButton::onMouseUpEvent (MouseUpEvent& event)
+{
+	event.consumed = true;
+}
+
+//------------------------------------------------------------------------
+// AboutBox
+//------------------------------------------------------------------------
+AboutBox::AboutBox (const CRect& size, std::function<void ()> onClose)
+: CView (size)
+, mOnClose (std::move (onClose))
+{
+	setMouseEnabled (true);
+	setTransparency (true);
+}
+
+void AboutBox::setRows (std::vector<About::Row> rows)
+{
+	mRows = std::move (rows);
+	invalid ();
+}
+
+void AboutBox::draw (CDrawContext* context)
+{
+	using namespace Layout;
+	context->setDrawMode (kAntiAliasing | kNonIntegralMode);
+
+	// the panel, dimmed
+	context->setFillColor (CColor (0, 0, 0, 178));
+	context->drawRect (getViewSize (), kDrawFilled);
+
+	// the box: the plate, with a ground-black header band carrying the
+	// wordmark as the editor's own header does, and a white rule under it
+	const CRect box (kAboutBox.left, kAboutBox.top, kAboutBox.right, kAboutBox.bottom);
+	roundRect (context, box, 2., &Palette::kPlate, &Palette::kLine, 1.2);
+	{
+		CRect band (box.left + 1.2, box.top + 1.2, box.right - 1.2, box.top + 62.0);
+		context->setFillColor (Palette::kGround);
+		context->drawRect (band, kDrawFilled);
+		context->setFillColor (Palette::kLine);
+		context->drawRect (CRect (band.left, band.bottom, band.right, band.bottom + 1.5), kDrawFilled);
+	}
+	drawWordmark (context, (box.left + box.right) / 2.0, kAboutWordmarkY, Palette::kGround);
+	drawLettering (context, kAboutTagline, kTextAboutValue, Palette::kInkSoft, (box.left + box.right) / 2.0,
+	               kAboutTaglineY, Align::Centre);
+
+	// the rows
+	for (size_t i = 0; i < mRows.size (); ++i)
+	{
+		const double y = About::rowCentreY (mRows, i);
+		drawLettering (context, mRows[i].label, kTextAboutLabel, Palette::kInkSoft, kAboutLabelX, y, Align::Left);
+		for (size_t l = 0; l < mRows[i].lines.size (); ++l)
+			drawLettering (context, mRows[i].lines[l], kTextAboutValue, Palette::kInk, kAboutValueX,
+			               y + kAboutLineGap * static_cast<double> (l), Align::Left);
+	}
+
+	// the way out
+	context->setFillColor (CColor (70, 70, 72, 255));
+	context->drawRect (CRect (box.left + 24.0, kAboutFooterY - 16.0, box.right - 24.0, kAboutFooterY - 15.0),
+	                   kDrawFilled);
+	drawLettering (context, kAboutFooter, kTextAboutNote, Palette::kInkSoft, (box.left + box.right) / 2.0,
+	               kAboutFooterY, Align::Centre);
+	setDirty (false);
+}
+
+void AboutBox::onMouseDownEvent (MouseDownEvent& event)
+{
+	event.consumed = true;
+	if (mOnClose)
+		mOnClose ();
+}
+
+void AboutBox::onMouseUpEvent (MouseUpEvent& event)       { event.consumed = true; }
+void AboutBox::onMouseMoveEvent (MouseMoveEvent& event)   { event.consumed = true; }
+void AboutBox::onMouseWheelEvent (MouseWheelEvent& event) { event.consumed = true; }
 
 } // namespace Panel
 } // namespace Minisonic

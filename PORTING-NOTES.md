@@ -151,8 +151,26 @@ The ES lamps are hidden read-only output parameters (`kEs1Live`,
 - The line at the bottom left reads out the last control touched or cable
   made. Hovering over a knob, or clicking any knob or button, shows its
   current value straight away, without moving it (Andy, 4 Dec 2026).
+- **Preset window** (header, right of the wordmark; VocalProcessor's, 6 Dec
+  2026): `< 01 CLASSIC BASS * >` in amber on a dark screen. Arrows step
+  (wrapping), a click on the name pops up the list. It is bound to
+  `kProgram`, so it makes exactly the program change the host's own menu
+  does (the processor applies the preset, the controller's `showPreset`
+  moves the knobs and cables). The `*` appears when any table parameter
+  but TRIG differs from the named preset - so a fresh instance, which
+  plays the DEFAULT patch, reads `01 CLASSIC BASS *`.
+- **About box** (WornVinyl's, by way of VocalProcessor): a click on the
+  MINISONIC wordmark (`LogoButton`) opens it; any click or Escape (a
+  keyboard hook on the frame) closes it. What it says is `AboutInfo.h`
+  (SDK-free, tested in `testHeaderAndAbout`): version, git commit (stamped
+  on every build by `cmake-git-version.cmake` into
+  `build/generated/MinisonicGitVersion.h`), format, host, audio settings,
+  where it was loaded from, authors. The audio settings come from the
+  processor's one message, `kAudioSettingsMessage`, sent from `setActive`
+  (see `MinisonicIDs.h`).
 - `tools/render-editor/build.sh [out-dir]` draws the real editor (same
-  `buildViews()`) into PNGs offscreen on the Mac — `docs/editor.png` came from
+  `buildViews()`) into PNGs offscreen on the Mac (also `editor-about.png`, the About box open,
+  and `editor-preset.png`, a preset chosen then edited) — `docs/editor.png` came from
   it. Needs a Release build first.
 
 ## Deliberate omissions, and the trap each one guards
