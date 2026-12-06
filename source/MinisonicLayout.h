@@ -17,12 +17,12 @@ namespace Layout {
 // The patch panel sits UNDER the controls (Andy, 4 Dec 2026: the first
 // layout, with it on the right, was 1640 wide - too wide).
 constexpr int kEditorWidth  = 1230;
-constexpr int kEditorHeight = 660;
+constexpr int kEditorHeight = 730;
 
 struct Rect { double left, top, right, bottom; };
 
 /** The black plate between the two wooden cheeks. */
-constexpr Rect kPlate { 30, 52, 1200, 628 };
+constexpr Rect kPlate { 30, 52, 1200, 698 };
 constexpr double kCheekWidth = 30;
 
 enum class Cap { Red, Green, Yellow, Blue, Black, Grey, Silver };
@@ -118,20 +118,20 @@ constexpr Lamp kLamps[] = { { 866, 158, 0 }, { 866, 333, 1 } };
 //------------------------------------------------------------------------
 // THE PATCH PANEL
 //------------------------------------------------------------------------
-constexpr Rect kPatchPanel { 50, 432, 1180, 600 };
+constexpr Rect kPatchPanel { 50, 432, 1180, 670 };
 
 /** A group of jacks: its box, its title, and its jacks left to right. */
 struct JackGroup
 {
 	Rect r;
 	const char* title;
-	int jacks[5];           // kJackNone pads the end
+	int jacks[6];           // kJackNone pads the end
 };
 
-/** Two rows, and each group sits under its own module's controls, so the
-    panel reads left to right like the knobs above it (Andy, 4 Dec 2026):
-    keyboard and mult | OSC.1, OSC.2 | noise, ring, filter, ENV |
-    ES/VCA.1, ES/VCA.2 | SUM and OUTPUT (under PAN and LEVEL). */
+/** Three rows, each group under its own module's controls, so the panel
+    reads left to right like the knobs above it (Andy, 4 and 6 Dec 2026):
+    keyboard, mult, sum | OSC.1, OSC.2 | noise + ring, filter, ENV |
+    ES/VCA.1, ES/VCA.2, OUTPUT (under PAN and LEVEL). */
 constexpr double kGroupHeight = 54;
 constexpr double kRowPitch = 70;
 constexpr double kRowTop = kPatchPanel.top + 22;
@@ -147,13 +147,13 @@ constexpr JackGroup kGroups[] = {
 	{ groupRect (262, 460, 1),  "OSC.2",    { kJackOsc2Cv1, kJackOsc2Cv2, kJackOsc2Sync, kJackOsc2Out1, kJackOsc2Out2 } },
 	{ groupRect (472, 582, 0),  "NOISE / EXT", { kJackNoise, kJackExtIn } },
 	{ groupRect (594, 775, 0),  "RING",     { kJackRingA, kJackRingB, kJackRingOut } },
-	{ groupRect (667, 775, 1),  "ENV.",     { kJackEnvPlus, kJackEnvMinus } },
-	{ groupRect (472, 655, 1),  "FILTER",   { kJackFilterIn, kJackFilterIn2, kJackFilterCv1, kJackFilterCv2, kJackFilterOut } },
-	{ groupRect (787, 972, 0),  "ES/VCA.1", { kJackEs1Trig, kJackEs1In, kJackEs1Out } },
-	{ groupRect (787, 972, 1),  "ES/VCA.2", { kJackEs2Trig, kJackEs2In, kJackEs2Out } },
-	{ groupRect (61, 250, 1), "MULT",     { kJackMultIn, kJackMultOut1, kJackMultOut2, kJackMultOut3 } },
-	{ groupRect (984, 1169, 1), "OUTPUT",   { kJackPan1, kJackPan2 } },
-	{ groupRect (984, 1169, 0), "SUM",      { kJackSumIn1, kJackSumIn2, kJackSumIn3, kJackSumOut } },
+	{ groupRect (472, 775, 2),  "ENV.",     { kJackEnvIn1, kJackEnvIn2, kJackEnvPlus, kJackEnvPlus2, kJackEnvMinus, kJackEnvMinus2 } },
+	{ groupRect (472, 775, 1),  "FILTER",   { kJackFilterIn, kJackFilterIn2, kJackFilterCv1, kJackFilterCv2, kJackFilterOut } },
+	{ groupRect (787, 1169, 0), "ES/VCA.1", { kJackEs1Trig, kJackEs1In, kJackEs1Out, kJackEs1EgOut } },
+	{ groupRect (787, 1169, 1), "ES/VCA.2", { kJackEs2Trig, kJackEs2In, kJackEs2Out, kJackEs2EgOut } },
+	{ groupRect (61, 250, 1),   "MULT",     { kJackMultIn, kJackMultOut1, kJackMultOut2, kJackMultOut3 } },
+	{ groupRect (984, 1169, 2), "OUTPUT",   { kJackPan1, kJackPan2 } },
+	{ groupRect (61, 250, 2),   "SUM",      { kJackSumIn1, kJackSumIn2, kJackSumIn3, kJackSumOut } },
 };
 constexpr int kNumGroups = static_cast<int> (sizeof (kGroups) / sizeof (kGroups[0]));
 
@@ -174,13 +174,17 @@ inline const char* jackLabel (int jack)
 		case kJackExtIn: return "EXT IN";
 		case kJackRingA: return "A";
 		case kJackRingB: return "B";
-		case kJackRingOut: case kJackFilterOut: case kJackEs1Out: case kJackEs2Out: return "OUT";
-		case kJackEnvPlus: return "+E";
-		case kJackEnvMinus: return "-E";
+		case kJackRingOut: case kJackFilterOut: return "OUT";
+		case kJackEs1Out: case kJackEs2Out: return "AUDIO OUT";
+		case kJackEs1EgOut: case kJackEs2EgOut: return "EG OUT";
+		case kJackEnvPlus: case kJackEnvPlus2: return "+E";
+		case kJackEnvMinus: case kJackEnvMinus2: return "-E";
+		case kJackEnvIn1: return "IN1";
+		case kJackEnvIn2: return "IN2";
 		case kJackFilterIn: return "IN1";
 		case kJackFilterIn2: return "IN2";
-		case kJackEs1In: case kJackEs2In: return "IN";
-		case kJackEs1Trig: case kJackEs2Trig: return "TRIG";
+		case kJackEs1In: case kJackEs2In: return "AUDIO IN";
+		case kJackEs1Trig: case kJackEs2Trig: return "TRIG IN";
 		case kJackPan1: return "PAN.1";
 		case kJackPan2: return "PAN.2";
 		case kJackMultIn: return "IN";
@@ -202,7 +206,7 @@ constexpr double kJackRadius = 9;
 inline int groupJackCount (const JackGroup& g)
 {
 	int n = 0;
-	while (n < 5 && g.jacks[n] != kJackNone)
+	while (n < 6 && g.jacks[n] != kJackNone)
 		++n;
 	return n;
 }
@@ -213,7 +217,10 @@ inline void jackCentre (const JackGroup& g, int n, double& x, double& y)
 {
 	const int count = groupJackCount (g);
 	const double mid = (g.r.left + g.r.right) / 2.0;
-	x = mid + (n - (count - 1) / 2.0) * kJackPitch;
+	// Wider groups spread their jacks out, so long labels (AUDIO OUT) fit.
+	double pitch = (count > 0) ? (g.r.right - g.r.left - 24.0) / count : kJackPitch;
+	pitch = pitch < kJackPitch ? kJackPitch : (pitch > 86.0 ? 86.0 : pitch);
+	x = mid + (n - (count - 1) / 2.0) * pitch;
 	y = g.r.top + 22.0;
 }
 

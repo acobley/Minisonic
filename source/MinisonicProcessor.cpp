@@ -22,8 +22,10 @@ namespace Minisonic {
 /** The state stream's layout version. Version 1 is COUNTED - it says how
     many normalised values follow - so a stream from a build with fewer
     parameters loads, and the rest take their defaults. That is what
-    "append, never insert" buys. */
-static const int32 kStateVersion = 1;
+    "append, never insert" buys. Version 2 (6 Dec 2026): the patch
+    parameters' positions grew from 22 to 26; a version-1 stream's patch
+    values are rescaled by migrateNormalized. kStateVersion is in
+    MinisonicParams.h so the controller and the tests share it. */
 
 //------------------------------------------------------------------------
 MinisonicProcessor::MinisonicProcessor ()
@@ -370,7 +372,7 @@ tresult PLUGIN_API MinisonicProcessor::setState (IBStream* state)
 		if (!streamer.readDouble (v))
 			return kResultFalse;
 		if (i < kParamCount)
-			applyParam (static_cast<ParamID> (i), v);
+			applyParam (static_cast<ParamID> (i), migrateNormalized (version, static_cast<ParamID> (i), v));
 	}
 	// The momentary TRIG button is never restored held down.
 	applyParam (kEs1Trig, 0.0);

@@ -107,11 +107,17 @@ const ParamDef kParams[kNumParams] = {
 
 	// FILTER IN2, summed with IN1 before the filter. Unplugged by default.
 	MS_PATCH (kPatchFilterIn2, "Patch Filter In 2", kJackNone),
-#undef MS_PATCH
 
 	// SEMI toggles: FREQ snaps to semitones when on.
 	{kOsc1Quant,     "OSC1 Semitones",     "",    ParamType::Bool,  0.,     1.,      0.,      0.,      1.,     1},
 	{kOsc2Quant,     "OSC2 Semitones",     "",    ParamType::Bool,  0.,     1.,      0.,      0.,      1.,     1},
+
+	// ENV's inputs. IN1 defaults to ES1 EG OUT, which is what ENV was wired
+	// to inside before, so the default sound - and a version-1 project,
+	// whose stream stops before these - is unchanged.
+	MS_PATCH (kPatchEnvIn1,    "Patch Env In 1",   positionOfSourceJack (kJackEs1EgOut)),
+	MS_PATCH (kPatchEnvIn2,    "Patch Env In 2",   kJackNone),
+#undef MS_PATCH
 };
 
 //------------------------------------------------------------------------
@@ -137,6 +143,7 @@ const Cable kDefaultPatch[] = {
 	{kJackOsc2Out2,  kJackEs2In},
 	{kJackEs1Out,    kJackPan1},
 	{kJackEs2Out,    kJackPan2},
+	{kJackEs1EgOut,  kJackEnvIn1},
 };
 const int kDefaultPatchCount = static_cast<int> (sizeof (kDefaultPatch) / sizeof (kDefaultPatch[0]));
 
@@ -166,11 +173,17 @@ const char* jackName (int jack)
 		case kJackNoise:     return "NOISE";
 		case kJackExtIn:     return "EXT IN";
 		case kJackRingOut:   return "RING OUT";
-		case kJackEnvPlus:   return "ENV +E";
-		case kJackEnvMinus:  return "ENV -E";
+		case kJackEnvPlus:   return "ENV +E1";
+		case kJackEnvMinus:  return "ENV -E1";
+		case kJackEnvPlus2:  return "ENV +E2";
+		case kJackEnvMinus2: return "ENV -E2";
+		case kJackEnvIn1:    return "ENV IN1";
+		case kJackEnvIn2:    return "ENV IN2";
+		case kJackEs1EgOut:  return "ES1 EG OUT";
+		case kJackEs2EgOut:  return "ES2 EG OUT";
 		case kJackFilterOut: return "FILTER OUT";
-		case kJackEs1Out:    return "ES1 OUT";
-		case kJackEs2Out:    return "ES2 OUT";
+		case kJackEs1Out:    return "ES1 AUDIO OUT";
+		case kJackEs2Out:    return "ES2 AUDIO OUT";
 		case kJackMultOut1:  return "MULT OUT1";
 		case kJackMultOut2:  return "MULT OUT2";
 		case kJackMultOut3:  return "MULT OUT3";
@@ -190,10 +203,10 @@ const char* jackName (int jack)
 		case kJackFilterIn2: return "FILTER IN2";
 		case kJackFilterCv1: return "FILTER CV1";
 		case kJackFilterCv2: return "FILTER CV2";
-		case kJackEs1Trig:   return "ES1 TRIG";
-		case kJackEs1In:     return "ES1 IN";
-		case kJackEs2Trig:   return "ES2 TRIG";
-		case kJackEs2In:     return "ES2 IN";
+		case kJackEs1Trig:   return "ES1 TRIG IN";
+		case kJackEs1In:     return "ES1 AUDIO IN";
+		case kJackEs2Trig:   return "ES2 TRIG IN";
+		case kJackEs2In:     return "ES2 AUDIO IN";
 		case kJackPan1:      return "PAN1";
 		case kJackPan2:      return "PAN2";
 		default:             return "";
@@ -204,7 +217,7 @@ const char* jackName (int jack)
 const char* enumName (ParamID id, int position)
 {
 	if (isPatchParam (id))
-		return (position >= 0 && position < kNumSourcePositions) ? jackName (position) : "";
+		return (position >= 0 && position < kNumSourcePositions) ? jackName (sourceJackOfPosition (position)) : "";
 	if (id == kEs1Hold || id == kEs1Trig || id == kOsc1Quant || id == kOsc2Quant)
 		return position ? "On" : "Off";
 	return "";

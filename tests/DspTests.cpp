@@ -102,9 +102,22 @@ void testParamTable ()
 	// Patch parameters: every position round-trips.
 	ok = true;
 	for (int s = 0; s < kNumSourcePositions; ++s)
-		ok = ok && patchSourceOf (patchNormalized (s)) == s
-		        && static_cast<int> (paramDef (kPatchPan1).toInternal (patchNormalized (s))) == s;
-	check (ok, "patch parameters: every source position round-trips");
+	{
+		const int jack = sourceJackOfPosition (s);
+		ok = ok && (s == 0 || isOutputJack (jack)) && patchSourceOf (patchNormalized (jack)) == jack
+		        && static_cast<int> (paramDef (kPatchPan1).toInternal (patchNormalized (jack))) == s;
+	}
+	for (int j = 1; j < kNumJacks; ++j)
+		if (isOutputJack (j))
+			ok = ok && positionOfSourceJack (j) > 0;
+	check (ok, "patch parameters: every source position round-trips, every output has one");
+
+	// A version-1 stream (22 positions): OSC1 OUT1 into FILTER IN still is.
+	ok = patchSourceOf (migrateNormalized (1, kPatchFilterIn, kJackOsc1Out1 / 21.0)) == kJackOsc1Out1
+	     && patchSourceOf (migrateNormalized (1, kPatchPan2, 21 / 21.0)) == kJackSumOut
+	     && migrateNormalized (1, kFilterFreq, 0.3) == 0.3
+	     && patchSourceOf (migrateNormalized (2, kPatchPan2, patchNormalized (kJackEs2EgOut))) == kJackEs2EgOut;
+	check (ok, "state version 1: patch values are rescaled to the new positions, others untouched");
 
 	ok = true;
 	for (int j = 0; j < kNumJacks; ++j)
@@ -116,7 +129,7 @@ void testParamTable ()
 	ok = true;
 	for (int p = 0; p < kParamCount; ++p)
 		if (isPatchParam (static_cast<ParamID> (p)))
-			ok = ok && static_cast<int> (kParams[p].plainDefault) == defaultSourceOf (jackOfPatchParam (p));
+			ok = ok && sourceJackOfPosition (static_cast<int> (kParams[p].plainDefault)) == defaultSourceOf (jackOfPatchParam (p));
 	check (ok, "default patch: table defaults agree with kDefaultPatch");
 
 	ok = true;
@@ -515,7 +528,25 @@ void testEnvelopes ()
 	setPlain (dsp, kEs1Trig, 1.0);
 	renderProbe (dsp, static_cast<int> (0.2 * kRate), [] (float, float) {});
 	check (std::fabs (dsp.jackValue (kJackEnvPlus) - 2.5) < 1e-6 && std::fabs (dsp.jackValue (kJackEnvMinus) + 2.5) < 1e-6,
-	       "ENV: +E and -E are ES1 at +-level (TRIG button as gate)");
+	       "ENV: +E and -E are ES1 at +-level (TRIG button as gate, default ES1 EG OUT -> ENV IN1)");
+
+	// EG OUT: each envelope on its own jack.
+	check (dsp.jackValue (kJackEs1EgOut) == dsp.envelope (0) && dsp.jackValue (kJackEs2EgOut) == dsp.envelope (1)
+	       && dsp.envelope (0) > 0.99, "ES EG OUT: the raw envelope, 0..1");
+
+	// NO INTERNAL ROUTING: unplug ENV IN1 and +E/-E are silent, ES1 open or not.
+	dsp.setPatch (kJackEnvIn1, kJackNone);
+	renderProbe (dsp, 64, [] (float, float) {});
+	check (dsp.jackValue (kJackEnvPlus) == 0.0 && dsp.jackValue (kJackEnvMinus) == 0.0,
+	       "ENV: nothing patched in, nothing out (no hidden link to ES1)");
+
+	// The two inputs sum; both +E jacks and both -E jacks carry the same.
+	dsp.setPatch (kJackEnvIn1, kJackEs1EgOut);
+	dsp.setPatch (kJackEnvIn2, kJackEs1EgOut);
+	renderProbe (dsp, 64, [] (float, float) {});
+	check (std::fabs (dsp.jackValue (kJackEnvPlus) - 5.0) < 1e-6 && dsp.jackValue (kJackEnvPlus2) == dsp.jackValue (kJackEnvPlus)
+	       && std::fabs (dsp.jackValue (kJackEnvMinus) + 5.0) < 1e-6 && dsp.jackValue (kJackEnvMinus2) == dsp.jackValue (kJackEnvMinus),
+	       "ENV: IN1 + IN2 summed; +E x2 and -E x2 outputs");
 	check (lampBrightness (1.0) == 1.0 && lampBrightness (0.0) == 0.0, "lamp brightness: 0 and 1 at the ends");
 }
 

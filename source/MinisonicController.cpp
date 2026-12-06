@@ -155,7 +155,7 @@ tresult PLUGIN_API MinisonicController::setComponentState (IBStream* state)
 	IBStreamer streamer (state, kLittleEndian);
 
 	int32 version = 0, count = 0;
-	if (!streamer.readInt32 (version) || !streamer.readInt32 (count))
+	if (!streamer.readInt32 (version) || version > kStateVersion || !streamer.readInt32 (count))
 		return kResultFalse;
 
 	// Defaults first, exactly as the processor's setState does.
@@ -169,7 +169,7 @@ tresult PLUGIN_API MinisonicController::setComponentState (IBStream* state)
 		if (!streamer.readDouble (v))
 			return kResultFalse;
 		if (i < kParamCount)
-			setParamNormalized (static_cast<ParamID> (i), v);
+			setParamNormalized (static_cast<ParamID> (i), migrateNormalized (version, static_cast<ParamID> (i), v));
 	}
 	setParamNormalized (kEs1Trig, 0.0);
 

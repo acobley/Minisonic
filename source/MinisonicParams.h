@@ -98,6 +98,14 @@ enum Jack : int
 	kJackSumIn2,            // 41
 	kJackSumIn3,            // 42
 
+	// ---- ES/VCA and ENV with no internal routing (Andy, 6 Dec 2026) ----
+	kJackEs1EgOut,          // 43 output: ES1's envelope, 0..1
+	kJackEs2EgOut,          // 44 output: ES2's envelope, 0..1
+	kJackEnvPlus2,          // 45 output: a second +E
+	kJackEnvMinus2,         // 46 output: a second -E
+	kJackEnvIn1,            // 47 input: ENV's IN1, summed with IN2
+	kJackEnvIn2,            // 48 input
+
 	kNumJacks
 };
 
@@ -111,10 +119,14 @@ constexpr int kNumInputJacks   = kLastInputJack - kFirstInputJack + 1;   // the 
     kNumInputJacks, so every range test below names them too. */
 constexpr int kFirstLateInputJack = kJackFilterIn2;
 constexpr int kLastLateInputJack  = kJackSumIn3;
-constexpr int kNumLateInputJacks  = kLastLateInputJack - kFirstLateInputJack + 1;
+constexpr int kNumLateInputJacks  = (kLastLateInputJack - kFirstLateInputJack + 1) + 2;   // + ENV IN1, IN2
 
-inline bool isOutputJack (int j) { return j >= kFirstOutputJack && j <= kLastOutputJack; }
-inline bool isLateInputJack (int j) { return j >= kFirstLateInputJack && j <= kLastLateInputJack; }
+/** Outputs appended after the first block (ES EG OUTs, the second +E/-E). */
+constexpr int kFirstLateOutputJack = kJackEs1EgOut;
+constexpr int kLastLateOutputJack  = kJackEnvMinus2;
+
+inline bool isOutputJack (int j) { return (j >= kFirstOutputJack && j <= kLastOutputJack) || (j >= kFirstLateOutputJack && j <= kLastLateOutputJack); }
+inline bool isLateInputJack (int j) { return (j >= kFirstLateInputJack && j <= kLastLateInputJack) || j == kJackEnvIn1 || j == kJackEnvIn2; }
 inline bool isInputJack (int j)  { return (j >= kFirstInputJack && j <= kLastInputJack) || isLateInputJack (j); }
 /** MULT and SUM's outputs: worked out when read (no module behind them). */
 inline bool isPassiveOutput (int j) { return j >= kJackMultOut1 && j <= kJackSumOut; }
@@ -123,10 +135,27 @@ inline bool isPassiveOutput (int j) { return j >= kJackMultOut1 && j <= kJackSum
     parameter's value ("OSC1 OUT1"). */
 const char* jackName (int jack);
 
-/** A jack that can be the far end of a patch parameter: an output.
-    Position n of every patch parameter is source jack n. */
-constexpr int kNumSourcePositions = kLastOutputJack + 1;   // 0 (none) .. 21
-static_assert (kNumSourcePositions == 22, "patch positions are stored: 0..21, never more");
+/** THE SOURCE POSITIONS: a patch parameter's value is a position in this
+    list (0 = nothing). Positions 0..21 are jacks 0..21; the outputs added
+    later follow in order. APPEND ONLY. State version 1 had 22 positions;
+    setState rescales its patch values (migrateNormalized). */
+constexpr int kSourcePositionJacks[] = {
+	0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+	kJackEs1EgOut, kJackEs2EgOut, kJackEnvPlus2, kJackEnvMinus2,
+};
+constexpr int kNumSourcePositions = static_cast<int> (sizeof (kSourcePositionJacks) / sizeof (kSourcePositionJacks[0]));
+
+constexpr int sourceJackOfPosition (int position)
+{
+	return (position > 0 && position < kNumSourcePositions) ? kSourcePositionJacks[position] : kJackNone;
+}
+constexpr int positionOfSourceJack (int jack)
+{
+	for (int p = 1; p < kNumSourcePositions; ++p)
+		if (kSourcePositionJacks[p] == jack)
+			return p;
+	return 0;
+}
 
 //------------------------------------------------------------------------
 // THE PARAMETER IDS.  APPEND, NEVER INSERT.
@@ -212,6 +241,10 @@ enum Param : ParamID
 	kOsc1Quant,
 	kOsc2Quant,
 
+	/** ENV's two inputs (summed): ENV is no longer fed by ES1 inside. */
+	kPatchEnvIn1,
+	kPatchEnvIn2,
+
 	kNumParams,
 
 	/** Standard VST3 bypass. 1000, FAR PAST THE END OF THE TABLE: kParams
@@ -241,6 +274,8 @@ constexpr LatePatch kLatePatches[] = {
 	{ kJackSumIn1,    kPatchSumIn1 },
 	{ kJackSumIn2,    kPatchSumIn2 },
 	{ kJackSumIn3,    kPatchSumIn3 },
+	{ kJackEnvIn1,    kPatchEnvIn1 },
+	{ kJackEnvIn2,    kPatchEnvIn2 },
 };
 static_assert (sizeof (kLatePatches) / sizeof (kLatePatches[0]) == kNumLateInputJacks, "one patch parameter per late input");
 
@@ -341,15 +376,29 @@ inline const ParamDef& paramDef (ParamID id)
 	return kParams[isTableParam (id) ? id : 0];
 }
 
-/** A patch parameter's normalised value for a source jack, and back. */
+/** A patch parameter's normalised value for a source JACK, and back. */
 inline double patchNormalized (int sourceJack)
 {
-	return static_cast<double> (sourceJack) / static_cast<double> (kNumSourcePositions - 1);
+	return static_cast<double> (positionOfSourceJack (sourceJack)) / static_cast<double> (kNumSourcePositions - 1);
 }
 inline int patchSourceOf (double normalized)
 {
 	const int s = static_cast<int> (std::floor (normalized * (kNumSourcePositions - 1) + 0.5));
-	return (s < 0) ? 0 : (s >= kNumSourcePositions ? kNumSourcePositions - 1 : s);
+	return sourceJackOfPosition ((s < 0) ? 0 : (s >= kNumSourcePositions ? kNumSourcePositions - 1 : s));
+}
+
+/** The state stream: version 2 since the source positions grew past 22.
+    A value from an older stream, made current (patch positions rescaled;
+    everything else unchanged). Both setState and setComponentState use it. */
+constexpr int kStateVersion = 2;
+inline double migrateNormalized (int version, ParamID id, double normalized)
+{
+	if (version < 2 && isPatchParam (id))
+	{
+		const int oldPos = static_cast<int> (std::floor (normalized * 21.0 + 0.5));
+		return patchNormalized ((oldPos >= 0 && oldPos <= 21) ? oldPos : 0);
+	}
+	return normalized;
 }
 
 //------------------------------------------------------------------------

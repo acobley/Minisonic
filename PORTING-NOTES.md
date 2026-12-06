@@ -19,6 +19,7 @@ jack for every module input and output and **no internal routing**.
 | 4 Dec 2026 | **EXT IN works** (Andy): an "Ext In" aux/side-chain audio input (stereo or mono, summed to mono) feeds the EXT IN jack. auval reports [2, 2] [1, 2] and passes; VST3 validator 47/47 |
 | 4 Dec 2026 | **SEMI toggles** (Andy): a bat-handle toggle under each oscillator's A=440 button; up = FREQ snaps to the nearest equal-tempered semitone of A = 440 (`quantiseOscHz`), down = FREE (continuous). Params `kOsc1Quant`/`kOsc2Quant` (50, 51), default off. Readout shows the note played (e.g. `440.00 HZ  A4  (SEMI)`) |
 | 6 Dec 2026 | **MULT split into MULT and SUM** (Andy): MULT is 1 in → 3 exact copies; SUM is 3 in → 1 out, unity gain. Jacks 18–21 (the old mult's) became MULT OUT1–3 and SUM OUT, so the 22 patch positions are unchanged; MULT IN and SUM IN1–3 are appended inputs 39–42 that reuse the old mult's patch parameters (44–47). Old test projects that used the mult will lose those cables |
+| 6 Dec 2026 | **ES/VCA and ENV: no internal routing** (Andy): each ES/VCA has TRIG IN, AUDIO IN, AUDIO OUT, EG OUT (only EG → its own VCA stays inside); ENV has IN1 + IN2 (summed) and two +E and two −E outputs. Default patch adds ES1 EG OUT → ENV IN1, so it sounds the same. Patch panel now three rows; editor 1230 × 730. State version 2 |
 
 ## The decisions
 
@@ -60,8 +61,8 @@ are 0/1 and are read through a Schmitt trigger (high above 0.5, low below
 | Noise | level | NOISE out | White (xorshift) |
 | Ring | level | A, B in, OUT | A × B × level |
 | Filter | FREQ (20 Hz–20 kHz), RESP, LEV | IN1, IN2 (summed), CV1, CV2 (both unattenuated 1 V/oct), OUT | TPT state-variable low-pass (stable under audio-rate FM), damping 2 → 0.04, band state soft-limited |
-| ENV | +E LEV, −E LEV (0–5 V) | +E, −E out | ES1's envelope, and its inverse |
-| ES/VCA 1, 2 | ATT, DECAY (1 ms–10 s), LEV | TRIG, IN, OUT | AR: RC charge toward 1.3 cut at 1 (ATT = time to full), DECAY = time to −60 dB after the gate falls. Red lamp shows the envelope |
+| ENV | +E LEV, −E LEV (0–5 V) | IN1, IN2 (summed); +E ×2, −E ×2 out | No internal routing: (IN1 + IN2) × +E LEV, and its inverse × −E LEV. The default patch feeds it ES1 EG OUT |
+| ES/VCA 1, 2 | ATT, DECAY (1 ms–10 s), LEV | TRIG IN, AUDIO IN, AUDIO OUT, EG OUT | The envelope drives its own VCA (the only internal link); EG OUT is the raw envelope 0..1. AR: RC charge toward 1.3 cut at 1 (ATT = time to full), DECAY = time to −60 dB after the gate falls. Red lamp shows the envelope |
 | ES.1 MANUAL | HOLD (latching), TRIG (momentary) | — | OR'd with ES1's TRIG input |
 | MULT | — | IN → OUT1, OUT2, OUT3 | Exact copies of IN (a passive mult) |
 | SUM | — | IN1, IN2, IN3 → OUT | Unity-gain sum, not averaged, not limited (±16 guard only, for a loop into itself). Both have no state: worked out when read, so as fast as a direct cable; a loop into themselves is a one-sample delay |
@@ -83,7 +84,8 @@ worst case in the tests: +9.7 dBFS out of a deliberately vicious patch.
 KBD CV1 → OSC1 CV1      KBD CV2 → OSC2 CV1      KBD CV3 → FILTER CV1
 OSC1 OUT1 (saw) → FILTER IN → FILTER OUT → ES1 IN → ES1 OUT → PAN.1
 OSC2 OUT2 (square, octave down) → ES2 IN → ES2 OUT → PAN.2
-ENV +E → FILTER CV2      KBD TRIG1 → ES1 TRIG      KBD TRIG2 → ES2 TRIG
+ES1 EG OUT → ENV IN1     ENV +E → FILTER CV2
+KBD TRIG1 → ES1 TRIG      KBD TRIG2 → ES2 TRIG
 ```
 
 **Measured level**: A4 held, peak **−4.7 dBFS** (L −4.7, R −6.5), RMS
@@ -124,7 +126,7 @@ exactly. Measured at 100 %: at switch-on OSC1 +26.3 c, OSC2 −20.4 c (A4 at
 ## How the patch is stored
 
 Every **input** jack (21 of them) is one Enum
-parameter (`kPatch…`, ids 28–47, plus FILTER IN2 at 49) whose position is the source jack (0 =
+parameter (`kPatch…`, ids 28–47, 49, 52, 53) whose position is a **source position** (`kSourcePositionJacks`: 0..21 are jacks 0..21, then ES1/ES2 EG OUT, ENV +E2, −E2; append only). State version 2 (6 Dec 2026) grew the positions from 22 to 26; a version-1 stream's patch values are rescaled by `migrateNormalized` on both sides (0 =
 nothing). So the patch is saved with the project, reaches the processor
 through the normal parameter queue (no messages, which a host may never
 deliver), and hosts that undo parameter edits undo cables. They are
@@ -138,7 +140,7 @@ The ES lamps are hidden read-only output parameters (`kEs1Live`,
 
 ## The editor
 
-1230 × 660 (was 1640 × 500 with the patch panel on the right; moved under the controls at Andy's request, 4 Dec 2026), paths and fills only, all lettering Andy's 70s sci-fi face
+1230 × 730 (was 1640 × 500 with the patch panel on the right; moved under the controls at Andy's request, 4 Dec 2026), paths and fills only, all lettering Andy's 70s sci-fi face
 (`SciFiLettering.h`, lifted from R2Synth). Layout in `MinisonicLayout.h`
 (SDK-free), views in `MinisonicPanel.{h,cpp}`.
 
@@ -180,7 +182,7 @@ The ES lamps are hidden read-only output parameters (`kEs1Live`,
 ## Verification run (4 Dec 2026, on the Mac)
 
 ```sh
-tests/run-tests.sh                                   # 54 checks, all pass
+tests/run-tests.sh                                   # 58 checks, all pass
 ./setup-xcode.sh --no-open
 cmake --build build --config Release --target Minisonic      # validator: 47 passed, 0 failed
 cmake --build build --config Release --target Minisonic-au

@@ -175,7 +175,7 @@ void MinisonicDsp::setParam (ParamID id, double v)
 {
 	if (isPatchParam (id))
 	{
-		setPatch (jackOfPatchParam (id), static_cast<int> (v));
+		setPatch (jackOfPatchParam (id), sourceJackOfPosition (static_cast<int> (v)));
 		return;
 	}
 
@@ -410,9 +410,20 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 			}
 		}
 
-		//---- ENV: +E and -E, from ES1 ----------------------------------
-		mJack[kJackEnvPlus]  = mEs[0].env * mEnvPlus.step (c);
-		mJack[kJackEnvMinus] = -mEs[0].env * mEnvMinus.step (c);
+		// EG OUT: each envelope on its own jack, 0..1. The envelope also
+		// drives its own VCA inside - the one internal connection left.
+		mJack[kJackEs1EgOut] = mEs[0].env;
+		mJack[kJackEs2EgOut] = mEs[1].env;
+
+		//---- ENV: +E and -E --------------------------------------------
+		// No internal routing: ENV shapes whatever is patched into its two
+		// (summed) inputs - normally an ES EG OUT - into +E (x +E LEV) and
+		// -E (x -E LEV, inverted), each on two jacks.
+		{
+			const double in = readInput (kJackEnvIn1) + readInput (kJackEnvIn2);
+			mJack[kJackEnvPlus]  = mJack[kJackEnvPlus2]  = in * mEnvPlus.step (c);
+			mJack[kJackEnvMinus] = mJack[kJackEnvMinus2] = -in * mEnvMinus.step (c);
+		}
 
 		//---- DRIFT -----------------------------------------------------
 		{
