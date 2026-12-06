@@ -128,6 +128,7 @@ void MinisonicDsp::reset ()
 
 	// The two oscillators start a third of a cycle apart, so a patch with
 	// both at the same pitch does not begin phase-locked.
+	mPassiveLast[0] = mPassiveLast[1] = 0.0;
 	mOsc[0] = Osc ();
 	mOsc[1] = Osc ();
 	mOsc[1].phase = 1.0 / 3.0;
@@ -233,13 +234,9 @@ void MinisonicDsp::setParam (ParamID id, double v)
 //------------------------------------------------------------------------
 void MinisonicDsp::setPatch (int to, int from)
 {
-	if (!(isInputJack (to) || isMultJack (to)))
+	if (!isInputJack (to))
 		return;
-	// A mult jack is fed by an output only: mult-to-mult is the same node
-	// already, and accepting it would let a mult feed itself.
-	if (isMultJack (to) && !isOutputJack (from))
-		from = kJackNone;
-	if (!(from == kJackNone || isOutputJack (from) || isMultJack (from)))
+	if (!(from == kJackNone || isOutputJack (from)))
 		from = kJackNone;
 	mSource[to] = from;
 }
@@ -255,16 +252,34 @@ double MinisonicDsp::readInput (int jack) const
 	const int src = mSource[jack];
 	if (src == kJackNone)
 		return 0.0;
-	if (isOutputJack (src))
-		return mJack[src];
+	return isPassiveOutput (src) ? passiveValue (src) : mJack[src];
+}
 
-	// THE MULT: the sum of everything plugged into any of its four jacks.
-	// With one source - the usual case - that is simply the source.
-	double sum = 0.0;
-	for (int m = kFirstMultJack; m <= kLastMultJack; ++m)
-		if (isOutputJack (mSource[m]))
-			sum += mJack[mSource[m]];
-	return sum;
+//------------------------------------------------------------------------
+// MULT and SUM have no state and no place in the module order: their
+// outputs are worked out when read, from whatever their inputs carry at
+// that moment, so a cable through them is exactly as fast as a direct one.
+//
+//   MULT OUT1..3 = MULT IN, exactly
+//   SUM OUT      = IN1 + IN2 + IN3, unity gain, not averaged, not limited
+//
+// A loop back into itself (SUM OUT -> SUM IN1, or round through the other)
+// reads the value from the last time round - a one-sample delay, as for
+// any backward cable - so it is defined. The sum is clamped at +-16 only as
+// a guard against such a loop running away; nothing in normal use is near.
+//------------------------------------------------------------------------
+double MinisonicDsp::passiveValue (int src) const
+{
+	const int node = (src == kJackSumOut) ? 1 : 0;
+	if (mPassiveBusy[node])
+		return mPassiveLast[node];
+	mPassiveBusy[node] = true;
+	const double v = (node == 0)
+	                 ? readInput (kJackMultIn)
+	                 : clampd (readInput (kJackSumIn1) + readInput (kJackSumIn2) + readInput (kJackSumIn3), -16.0, 16.0);
+	mPassiveBusy[node] = false;
+	mPassiveLast[node] = v;
+	return v;
 }
 
 double MinisonicDsp::jackValue (int jack) const
@@ -272,15 +287,7 @@ double MinisonicDsp::jackValue (int jack) const
 	if (jack <= 0 || jack >= kNumJacks)
 		return 0.0;
 	if (isOutputJack (jack))
-		return mJack[jack];
-	if (isMultJack (jack))
-	{
-		double sum = 0.0;
-		for (int m = kFirstMultJack; m <= kLastMultJack; ++m)
-			if (isOutputJack (mSource[m]))
-				sum += mJack[mSource[m]];
-		return sum;
-	}
+		return isPassiveOutput (jack) ? passiveValue (jack) : mJack[jack];
 	return readInput (jack);
 }
 

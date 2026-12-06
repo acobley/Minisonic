@@ -95,10 +95,10 @@ const ParamDef kParams[kNumParams] = {
 	MS_PATCH (kPatchEs2In,     "Patch ES2 In",     kJackOsc2Out2),
 	MS_PATCH (kPatchPan1,      "Patch Pan 1",      kJackEs1Out),
 	MS_PATCH (kPatchPan2,      "Patch Pan 2",      kJackEs2Out),
-	MS_PATCH (kPatchMult1,     "Patch Mult 1",     kJackNone),
-	MS_PATCH (kPatchMult2,     "Patch Mult 2",     kJackNone),
-	MS_PATCH (kPatchMult3,     "Patch Mult 3",     kJackNone),
-	MS_PATCH (kPatchMult4,     "Patch Mult 4",     kJackNone),
+	MS_PATCH (kPatchMultIn,    "Patch Mult In",    kJackNone),
+	MS_PATCH (kPatchSumIn1,    "Patch Sum In 1",   kJackNone),
+	MS_PATCH (kPatchSumIn2,    "Patch Sum In 2",   kJackNone),
+	MS_PATCH (kPatchSumIn3,    "Patch Sum In 3",   kJackNone),
 
 	// DRIFT: 0 = rock steady (the default). At 100 % each oscillator
 	// wanders by up to about +-6 cents and starts up to 30 cents out,
@@ -171,10 +171,14 @@ const char* jackName (int jack)
 		case kJackFilterOut: return "FILTER OUT";
 		case kJackEs1Out:    return "ES1 OUT";
 		case kJackEs2Out:    return "ES2 OUT";
-		case kJackMult1:     return "MULT 1";
-		case kJackMult2:     return "MULT 2";
-		case kJackMult3:     return "MULT 3";
-		case kJackMult4:     return "MULT 4";
+		case kJackMultOut1:  return "MULT OUT1";
+		case kJackMultOut2:  return "MULT OUT2";
+		case kJackMultOut3:  return "MULT OUT3";
+		case kJackSumOut:    return "SUM OUT";
+		case kJackMultIn:    return "MULT IN";
+		case kJackSumIn1:    return "SUM IN1";
+		case kJackSumIn2:    return "SUM IN2";
+		case kJackSumIn3:    return "SUM IN3";
 		case kJackOsc1Cv1:   return "OSC1 CV1";
 		case kJackOsc1Cv2:   return "OSC1 CV2";
 		case kJackOsc2Cv1:   return "OSC2 CV1";

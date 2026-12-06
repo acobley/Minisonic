@@ -131,7 +131,7 @@ struct JackGroup
 /** Two rows, and each group sits under its own module's controls, so the
     panel reads left to right like the knobs above it (Andy, 4 Dec 2026):
     keyboard and mult | OSC.1, OSC.2 | noise, ring, filter, ENV |
-    ES/VCA.1, ES/VCA.2 | OUTPUT (under PAN and LEVEL). */
+    ES/VCA.1, ES/VCA.2 | SUM and OUTPUT (under PAN and LEVEL). */
 constexpr double kGroupHeight = 54;
 constexpr double kRowPitch = 70;
 constexpr double kRowTop = kPatchPanel.top + 22;
@@ -151,8 +151,9 @@ constexpr JackGroup kGroups[] = {
 	{ groupRect (472, 655, 1),  "FILTER",   { kJackFilterIn, kJackFilterIn2, kJackFilterCv1, kJackFilterCv2, kJackFilterOut } },
 	{ groupRect (787, 972, 0),  "ES/VCA.1", { kJackEs1Trig, kJackEs1In, kJackEs1Out } },
 	{ groupRect (787, 972, 1),  "ES/VCA.2", { kJackEs2Trig, kJackEs2In, kJackEs2Out } },
-	{ groupRect (61, 250, 1), "MULT",     { kJackMult1, kJackMult2, kJackMult3, kJackMult4 } },
+	{ groupRect (61, 250, 1), "MULT",     { kJackMultIn, kJackMultOut1, kJackMultOut2, kJackMultOut3 } },
 	{ groupRect (984, 1169, 1), "OUTPUT",   { kJackPan1, kJackPan2 } },
+	{ groupRect (984, 1169, 0), "SUM",      { kJackSumIn1, kJackSumIn2, kJackSumIn3, kJackSumOut } },
 };
 constexpr int kNumGroups = static_cast<int> (sizeof (kGroups) / sizeof (kGroups[0]));
 
@@ -182,6 +183,14 @@ inline const char* jackLabel (int jack)
 		case kJackEs1Trig: case kJackEs2Trig: return "TRIG";
 		case kJackPan1: return "PAN.1";
 		case kJackPan2: return "PAN.2";
+		case kJackMultIn: return "IN";
+		case kJackMultOut1: return "OUT1";
+		case kJackMultOut2: return "OUT2";
+		case kJackMultOut3: return "OUT3";
+		case kJackSumIn1: return "IN1";
+		case kJackSumIn2: return "IN2";
+		case kJackSumIn3: return "IN3";
+		case kJackSumOut: return "OUT";
 		default: return "";
 	}
 }

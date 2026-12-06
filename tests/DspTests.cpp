@@ -40,7 +40,7 @@ void setPlain (MinisonicDsp& dsp, ParamID id, double plain)
 void unplugAll (MinisonicDsp& dsp)
 {
 	for (int j = 0; j < kNumJacks; ++j)
-		if (isInputJack (j) || isMultJack (j))
+		if (isInputJack (j))
 			dsp.setPatch (j, kJackNone);
 }
 
@@ -108,7 +108,7 @@ void testParamTable ()
 
 	ok = true;
 	for (int j = 0; j < kNumJacks; ++j)
-		if (isInputJack (j) || isMultJack (j))
+		if (isInputJack (j))
 			ok = ok && jackOfPatchParam (static_cast<ParamID> (patchParamOfJack (j))) == j;
 	check (ok, "patch parameters: jack <-> parameter mapping is one to one");
 
@@ -420,22 +420,51 @@ void testMultRingSync ()
 	unplugAll (dsp);
 	dsp.reset ();
 
-	// MULT: OSC1 OUT2 into mult 1; mults 3 and 4 carry it.
-	dsp.setPatch (kJackMult1, kJackOsc1Out2);
+	// MULT: OSC1 OUT2 into MULT IN; OUT1..3 are exact copies.
+	dsp.setPatch (kJackMultIn, kJackOsc1Out2);
 	bool same = true;
 	renderProbe (dsp, 1000, [&] (float, float) {
-		same = same && dsp.jackValue (kJackMult3) == dsp.jackValue (kJackOsc1Out2)
-		            && dsp.jackValue (kJackMult4) == dsp.jackValue (kJackOsc1Out2);
+		const double v = dsp.jackValue (kJackOsc1Out2);
+		same = same && dsp.jackValue (kJackMultOut1) == v && dsp.jackValue (kJackMultOut2) == v
+		            && dsp.jackValue (kJackMultOut3) == v;
 	});
-	check (same, "MULT: an output into one mult jack appears on the others");
+	check (same, "MULT: OUT1, OUT2, OUT3 are exact copies of IN");
 
-	dsp.setPatch (kJackMult2, kJackMult1);
-	check (dsp.patchSource (kJackMult2) == kJackNone, "MULT: a mult jack cannot be fed from another mult jack");
+	dsp.setPatch (kJackMultOut1, kJackOsc1Out1);
+	check (dsp.patchSource (kJackMultOut1) == kJackNone, "MULT: an output jack cannot take a cable in");
+
+	// SUM: unity gain, not averaged: noise + square + KBD CV.
+	{
+		MinisonicDsp s;
+		s.setSampleRate (kRate);
+		unplugAll (s);
+		s.reset ();
+		s.setPatch (kJackSumIn1, kJackOsc1Out2);
+		s.setPatch (kJackSumIn2, kJackNoise);
+		s.setPatch (kJackSumIn3, kJackOsc2Out1);
+		bool exact = true;
+		double peak = 0.0;
+		renderProbe (s, 4800, [&] (float, float) {
+			const double expect = s.jackValue (kJackOsc1Out2) + s.jackValue (kJackNoise) + s.jackValue (kJackOsc2Out1);
+			exact = exact && std::fabs (s.jackValue (kJackSumOut) - expect) < 1e-12;
+			peak = std::max (peak, std::fabs (s.jackValue (kJackSumOut)));
+		});
+		std::printf ("      SUM of three full-level signals: peak %.2f\n", peak);
+		check (exact && peak > 1.5, "SUM: OUT = IN1 + IN2 + IN3 at unity gain, not averaged or limited");
+
+		// A loop: SUM OUT back into SUM IN1 runs away like hardware would,
+		// but stays finite and bounded.
+		s.setPatch (kJackSumIn1, kJackSumOut);
+		s.setPatch (kJackPan1, kJackSumOut);
+		bool fin = true;
+		renderProbe (s, 4800, [&] (float l, float r) { fin = fin && std::isfinite (l) && std::isfinite (r); });
+		check (fin && std::fabs (s.jackValue (kJackSumOut)) <= 16.0, "SUM: fed back into itself stays finite and bounded");
+	}
 
 	// RING: square x itself = sig^2 * ring level, a constant away from the
 	// band-limited edges.
-	dsp.setPatch (kJackRingA, kJackMult3);
-	dsp.setPatch (kJackRingB, kJackMult4);
+	dsp.setPatch (kJackRingA, kJackMultOut2);
+	dsp.setPatch (kJackRingB, kJackMultOut3);
 	renderProbe (dsp, 1000, [] (float, float) {});
 	const double expect = 0.8 * 0.8 * 0.8;
 	int near = 0, n = 2000;
@@ -504,10 +533,11 @@ void testRobustness ()
 
 	// The nastiest feedback: filter into itself at full resonance, swept
 	// at audio rate by its own output, with noise in the mult.
-	dsp.setPatch (kJackMult1, kJackFilterOut);
-	dsp.setPatch (kJackFilterIn, kJackMult2);
-	dsp.setPatch (kJackFilterCv2, kJackMult3);
-	dsp.setPatch (kJackMult4, kJackNoise);
+	dsp.setPatch (kJackMultIn, kJackFilterOut);
+	dsp.setPatch (kJackSumIn1, kJackMultOut1);
+	dsp.setPatch (kJackSumIn2, kJackNoise);
+	dsp.setPatch (kJackFilterIn, kJackSumOut);
+	dsp.setPatch (kJackFilterCv2, kJackMultOut2);
 	dsp.setPatch (kJackPan1, kJackFilterOut);
 	setPlain (dsp, kFilterResp, 100.0);
 	setPlain (dsp, kFilterLevel, 100.0);

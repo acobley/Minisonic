@@ -163,6 +163,7 @@ private:
 	};
 
 	double readInput (int jack) const;
+	double passiveValue (int outputJack) const;
 	void   updateEsCoeffs (Es& es);
 	void   updatePortCoeff ();
 	double kbdTargetVolts () const;
@@ -176,6 +177,9 @@ private:
 
 	// ---- jack values (outputs written each sample) ----
 	double mJack[kNumJacks] = {};
+	// MULT (0) and SUM (1): re-entry guard and last value, for loops.
+	mutable bool   mPassiveBusy[2] = { false, false };
+	mutable double mPassiveLast[2] = { 0.0, 0.0 };
 
 	// ---- keyboard ----
 	static constexpr int kMaxHeld = 32;

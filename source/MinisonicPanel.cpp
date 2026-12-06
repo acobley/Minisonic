@@ -750,8 +750,7 @@ bool PatchBay::resolve (int a, int b, int& receiving, int& source)
 		return false;
 	auto tryPair = [&] (int x, int y) {
 		// x receives from y.
-		if (isInputJack (x) && (isOutputJack (y) || isMultJack (y))) { receiving = x; source = y; return true; }
-		if (isMultJack (x) && isOutputJack (y)) { receiving = x; source = y; return true; }
+		if (isInputJack (x) && isOutputJack (y)) { receiving = x; source = y; return true; }
 		return false;
 	};
 	return tryPair (a, b) || tryPair (b, a);
@@ -784,7 +783,7 @@ int PatchBay::jackAt (const CPoint& p) const
 
 int PatchBay::otherEnd (int jack, int* receiving) const
 {
-	if ((isInputJack (jack) || isMultJack (jack)) && mSource[jack] != kJackNone)
+	if (isInputJack (jack) && mSource[jack] != kJackNone)
 	{
 		if (receiving) *receiving = jack;
 		return mSource[jack];
@@ -891,7 +890,7 @@ void PatchBay::draw (CDrawContext* context)
 			Layout::jackCentre (g, n, x, y);
 
 			// OUTPUTS have their label on a white chip, inputs plain -
-			// the legend says so. The mult jacks are both, so plain.
+			// the legend says so.
 			const char* label = Layout::jackLabel (jack);
 			const double ly = y + 19.0;
 			if (isOutputJack (jack))

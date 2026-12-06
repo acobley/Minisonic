@@ -73,7 +73,7 @@ void MinisonicEditor::buildViews (CFrame* target)
 	// the Layout's.
 	target->addView (mPatchBay);
 	for (int j = 1; j < kNumJacks; ++j)
-		if (isInputJack (j) || isMultJack (j))
+		if (isInputJack (j))
 			mPatchBay->setSource (j, patchSourceOf (normalizedOf (static_cast<ParamID> (patchParamOfJack (j)))));
 
 	// ---- knobs ----------------------------------------------------------

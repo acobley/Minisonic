@@ -34,9 +34,15 @@ using ParamID = uint32_t;
 // projects (as patch-parameter positions), so APPEND, NEVER INSERT - exactly
 // like the parameter ids.
 //
-// Kinds: an OUTPUT drives cables, an INPUT takes one, and a MULT jack is
-// either - the four mult jacks are one node, so a cable from an output into
-// any mult jack appears on the other three.
+// Kinds: an OUTPUT drives cables (any number), an INPUT takes one.
+//
+// MULT and SUM (Andy, 6 Dec 2026; they replaced a 4-jack summing mult):
+//   MULT  IN -> OUT1, OUT2, OUT3, each an exact copy of IN
+//   SUM   IN1 + IN2 + IN3 -> OUT, unity gain, not averaged, not limited
+// Jacks 18..21, the old mult's, are now MULT OUT1..3 and SUM OUT, so a
+// patch position (source jack number) still means the same range; the
+// inputs are appended (39..42) and take over the old mult's four patch
+// parameters (ids 44..47).
 //------------------------------------------------------------------------
 enum Jack : int
 {
@@ -61,11 +67,11 @@ enum Jack : int
 	kJackEs1Out,
 	kJackEs2Out,
 
-	// ---- the mult, 18..21 ----
-	kJackMult1,
-	kJackMult2,
-	kJackMult3,
-	kJackMult4,
+	// ---- outputs of MULT and SUM, 18..21 (the old mult's jacks) ----
+	kJackMultOut1,
+	kJackMultOut2,
+	kJackMultOut3,
+	kJackSumOut,
 
 	// ---- inputs, 22..37 ----
 	kJackOsc1Cv1,
@@ -87,37 +93,40 @@ enum Jack : int
 
 	// ---- appended inputs (after 0.1.0.0's first builds) ----
 	kJackFilterIn2,         // 38: the filter's second audio input, summed with IN1
+	kJackMultIn,            // 39
+	kJackSumIn1,            // 40
+	kJackSumIn2,            // 41
+	kJackSumIn3,            // 42
 
 	kNumJacks
 };
 
 constexpr int kFirstOutputJack = kJackKbdCv1;
-constexpr int kLastOutputJack  = kJackEs2Out;
-constexpr int kFirstMultJack   = kJackMult1;
-constexpr int kLastMultJack    = kJackMult4;
+constexpr int kLastOutputJack  = kJackSumOut;
 constexpr int kFirstInputJack  = kJackOsc1Cv1;
 constexpr int kLastInputJack   = kJackPan2;
-constexpr int kNumMultJacks    = kLastMultJack - kFirstMultJack + 1;
 constexpr int kNumInputJacks   = kLastInputJack - kFirstInputJack + 1;   // the first 16 only
 
-/** Inputs appended later, after the outputs/mult/inputs blocks: they sit
-    past kNumInputJacks, so every range test below names them too. */
+/** Inputs appended later, after the first block: they sit past
+    kNumInputJacks, so every range test below names them too. */
 constexpr int kFirstLateInputJack = kJackFilterIn2;
-constexpr int kLastLateInputJack  = kJackFilterIn2;
+constexpr int kLastLateInputJack  = kJackSumIn3;
 constexpr int kNumLateInputJacks  = kLastLateInputJack - kFirstLateInputJack + 1;
 
 inline bool isOutputJack (int j) { return j >= kFirstOutputJack && j <= kLastOutputJack; }
-inline bool isMultJack (int j)   { return j >= kFirstMultJack && j <= kLastMultJack; }
 inline bool isLateInputJack (int j) { return j >= kFirstLateInputJack && j <= kLastLateInputJack; }
 inline bool isInputJack (int j)  { return (j >= kFirstInputJack && j <= kLastInputJack) || isLateInputJack (j); }
+/** MULT and SUM's outputs: worked out when read (no module behind them). */
+inline bool isPassiveOutput (int j) { return j >= kJackMultOut1 && j <= kJackSumOut; }
 
 /** The label printed under the jack, and the name a host shows in a patch
     parameter's value ("OSC1 OUT1"). */
 const char* jackName (int jack);
 
-/** A jack that can be the far end of a patch parameter: an output, or a
-    mult jack. Position n of every patch parameter is source jack n. */
-constexpr int kNumSourcePositions = kLastMultJack + 1;   // 0 (none) .. 21
+/** A jack that can be the far end of a patch parameter: an output.
+    Position n of every patch parameter is source jack n. */
+constexpr int kNumSourcePositions = kLastOutputJack + 1;   // 0 (none) .. 21
+static_assert (kNumSourcePositions == 22, "patch positions are stored: 0..21, never more");
 
 //------------------------------------------------------------------------
 // THE PARAMETER IDS.  APPEND, NEVER INSERT.
@@ -183,10 +192,10 @@ enum Param : ParamID
 	kPatchEs2In,
 	kPatchPan1,
 	kPatchPan2,
-	kPatchMult1,
-	kPatchMult2,
-	kPatchMult3,
-	kPatchMult4,
+	kPatchMultIn,           // 44..47 were the old mult's four jacks
+	kPatchSumIn1,
+	kPatchSumIn2,
+	kPatchSumIn3,
 
 	// ---- appended after 0.1.0.0's first builds ----
 	/** DRIFT: how far the oscillators wander and how far out of tune they
@@ -219,43 +228,46 @@ enum Param : ParamID
 
 constexpr int kParamCount = static_cast<int> (kNumParams);
 constexpr int kFirstPatchParam = kPatchOsc1Cv1;
-constexpr int kLastPatchParam  = kPatchMult4;
-constexpr int kNumPatchParams  = kNumInputJacks + kNumMultJacks;   // the first, contiguous block
-static_assert (kLastPatchParam - kFirstPatchParam + 1 == kNumPatchParams, "one patch parameter per receiving jack");
-constexpr int kFirstLatePatchParam = kPatchFilterIn2;
-constexpr int kLastLatePatchParam  = kPatchFilterIn2;
-static_assert (kLastLatePatchParam - kFirstLatePatchParam + 1 == kNumLateInputJacks, "one patch parameter per late input");
+constexpr int kLastPatchParam  = kPatchPan2;   // the first block: inputs 22..37, in order
+constexpr int kNumPatchParams  = kNumInputJacks;
+static_assert (kLastPatchParam - kFirstPatchParam + 1 == kNumPatchParams, "one patch parameter per first-block input");
 
-/** The patch parameter that belongs to a receiving jack (an input or a
-    mult jack), or -1. */
+/** Late inputs and their patch parameters, which are NOT one contiguous
+    run: FILTER IN2 was appended at 49, MULT/SUM reuse 44..47. */
+struct LatePatch { int jack; ParamID param; };
+constexpr LatePatch kLatePatches[] = {
+	{ kJackFilterIn2, kPatchFilterIn2 },
+	{ kJackMultIn,    kPatchMultIn },
+	{ kJackSumIn1,    kPatchSumIn1 },
+	{ kJackSumIn2,    kPatchSumIn2 },
+	{ kJackSumIn3,    kPatchSumIn3 },
+};
+static_assert (sizeof (kLatePatches) / sizeof (kLatePatches[0]) == kNumLateInputJacks, "one patch parameter per late input");
+
+/** The patch parameter that belongs to an input jack, or -1. */
 inline int patchParamOfJack (int jack)
 {
-	if (isLateInputJack (jack))
-		return kFirstLatePatchParam + (jack - kFirstLateInputJack);
-	if (isInputJack (jack))
+	for (const auto& l : kLatePatches)
+		if (l.jack == jack)
+			return static_cast<int> (l.param);
+	if (jack >= kFirstInputJack && jack <= kLastInputJack)
 		return kFirstPatchParam + (jack - kFirstInputJack);
-	if (isMultJack (jack))
-		return kFirstPatchParam + kNumInputJacks + (jack - kFirstMultJack);
 	return -1;
 }
 
-/** The receiving jack a patch parameter belongs to. */
+/** The input jack a patch parameter belongs to. */
 inline int jackOfPatchParam (ParamID id)
 {
-	const int late = static_cast<int> (id) - kFirstLatePatchParam;
-	if (late >= 0 && late < kNumLateInputJacks)
-		return kFirstLateInputJack + late;
+	for (const auto& l : kLatePatches)
+		if (l.param == id)
+			return l.jack;
 	const int i = static_cast<int> (id) - kFirstPatchParam;
 	if (i < 0 || i >= kNumPatchParams)
 		return kJackNone;
-	return (i < kNumInputJacks) ? kFirstInputJack + i : kFirstMultJack + (i - kNumInputJacks);
+	return kFirstInputJack + i;
 }
 
-inline bool isPatchParam (ParamID id)
-{
-	return (id >= static_cast<ParamID> (kFirstPatchParam) && id <= static_cast<ParamID> (kLastPatchParam))
-	    || (id >= static_cast<ParamID> (kFirstLatePatchParam) && id <= static_cast<ParamID> (kLastLatePatchParam));
-}
+inline bool isPatchParam (ParamID id) { return jackOfPatchParam (id) != kJackNone; }
 
 //------------------------------------------------------------------------
 enum class ParamType

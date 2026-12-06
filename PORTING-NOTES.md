@@ -18,6 +18,7 @@ jack for every module input and output and **no internal routing**.
 | 4 Dec 2026 | **Patch panel follows the controls** (Andy): two rows, each jack group under its own module (keyboard + mult, OSC.1/2, noise/ring/filter/ENV, ES/VCA.1/2, output). Editor now 1230 × 660. **ES.1 MANUAL** (HOLD, TRIG) moved out of the patch panel to a small box between ES/VCA.1 and ES/VCA.2 |
 | 4 Dec 2026 | **EXT IN works** (Andy): an "Ext In" aux/side-chain audio input (stereo or mono, summed to mono) feeds the EXT IN jack. auval reports [2, 2] [1, 2] and passes; VST3 validator 47/47 |
 | 4 Dec 2026 | **SEMI toggles** (Andy): a bat-handle toggle under each oscillator's A=440 button; up = FREQ snaps to the nearest equal-tempered semitone of A = 440 (`quantiseOscHz`), down = FREE (continuous). Params `kOsc1Quant`/`kOsc2Quant` (50, 51), default off. Readout shows the note played (e.g. `440.00 HZ  A4  (SEMI)`) |
+| 6 Dec 2026 | **MULT split into MULT and SUM** (Andy): MULT is 1 in → 3 exact copies; SUM is 3 in → 1 out, unity gain. Jacks 18–21 (the old mult's) became MULT OUT1–3 and SUM OUT, so the 22 patch positions are unchanged; MULT IN and SUM IN1–3 are appended inputs 39–42 that reuse the old mult's patch parameters (44–47). Old test projects that used the mult will lose those cables |
 
 ## The decisions
 
@@ -62,7 +63,8 @@ are 0/1 and are read through a Schmitt trigger (high above 0.5, low below
 | ENV | +E LEV, −E LEV (0–5 V) | +E, −E out | ES1's envelope, and its inverse |
 | ES/VCA 1, 2 | ATT, DECAY (1 ms–10 s), LEV | TRIG, IN, OUT | AR: RC charge toward 1.3 cut at 1 (ATT = time to full), DECAY = time to −60 dB after the gate falls. Red lamp shows the envelope |
 | ES.1 MANUAL | HOLD (latching), TRIG (momentary) | — | OR'd with ES1's TRIG input |
-| Mult | — | 4 jacks, one node | An output into any mult jack appears on all four (several outputs sum) |
+| MULT | — | IN → OUT1, OUT2, OUT3 | Exact copies of IN (a passive mult) |
+| SUM | — | IN1, IN2, IN3 → OUT | Unity-gain sum, not averaged, not limited (±16 guard only, for a loop into itself). Both have no state: worked out when read, so as fast as a direct cable; a loop into themselves is a one-sample delay |
 | Pan 1, 2 / Level | PAN (equal power), LEVEL (−48…+6 dB, the master level after both pans; was labelled PHONES) | PAN.1, PAN.2 in | The only way to the plug-in's output |
 
 **Evaluation order**: each sample the modules run keyboard → noise → ES
@@ -121,7 +123,7 @@ exactly. Measured at 100 %: at switch-on OSC1 +26.3 c, OSC2 −20.4 c (A4 at
 
 ## How the patch is stored
 
-Every jack that **receives** a cable (17 inputs + 4 mult jacks) is one Enum
+Every **input** jack (21 of them) is one Enum
 parameter (`kPatch…`, ids 28–47, plus FILTER IN2 at 49) whose position is the source jack (0 =
 nothing). So the patch is saved with the project, reaches the processor
 through the normal parameter queue (no messages, which a host may never
@@ -178,7 +180,7 @@ The ES lamps are hidden read-only output parameters (`kEs1Live`,
 ## Verification run (4 Dec 2026, on the Mac)
 
 ```sh
-tests/run-tests.sh                                   # 52 checks, all pass
+tests/run-tests.sh                                   # 54 checks, all pass
 ./setup-xcode.sh --no-open
 cmake --build build --config Release --target Minisonic      # validator: 47 passed, 0 failed
 cmake --build build --config Release --target Minisonic-au
