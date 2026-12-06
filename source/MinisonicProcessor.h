@@ -33,6 +33,7 @@
 
 #include "MinisonicDsp.h"
 #include "MinisonicParams.h"
+#include "MinisonicPresets.h"
 
 #include "public.sdk/source/vst/vstaudioeffect.h"
 
@@ -84,6 +85,8 @@ private:
 
 	double mSampleRate = 44100.0;
 	bool   mBypass = false;
+	int    mProgram = 0;           // the last factory preset chosen, for the state
+	void   applyPreset (int index);
 
 	/** What the host last sent for each table parameter, normalised -
 	    what getState writes. Initialised from the table's defaults. */

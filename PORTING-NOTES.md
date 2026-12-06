@@ -20,6 +20,7 @@ jack for every module input and output and **no internal routing**.
 | 4 Dec 2026 | **SEMI toggles** (Andy): a bat-handle toggle under each oscillator's A=440 button; up = FREQ snaps to the nearest equal-tempered semitone of A = 440 (`quantiseOscHz`), down = FREE (continuous). Params `kOsc1Quant`/`kOsc2Quant` (50, 51), default off. Readout shows the note played (e.g. `440.00 HZ  A4  (SEMI)`) |
 | 6 Dec 2026 | **MULT split into MULT and SUM** (Andy): MULT is 1 in → 3 exact copies; SUM is 3 in → 1 out, unity gain. Jacks 18–21 (the old mult's) became MULT OUT1–3 and SUM OUT, so the 22 patch positions are unchanged; MULT IN and SUM IN1–3 are appended inputs 39–42 that reuse the old mult's patch parameters (44–47). Old test projects that used the mult will lose those cables |
 | 6 Dec 2026 | **ES/VCA and ENV: no internal routing** (Andy): each ES/VCA has TRIG IN, AUDIO IN, AUDIO OUT, EG OUT (only EG → its own VCA stays inside); ENV has IN1 + IN2 (summed) and two +E and two −E outputs. Default patch adds ES1 EG OUT → ENV IN1, so it sounds the same. Patch panel now three rows; editor 1230 × 730. State version 2 |
+| 6 Dec 2026 | **10 factory presets** (Andy): Classic Bass, Sync Lead, Slow Strings, Ring Bell, Howling Wind, Pluck, Analog Drum, Red Alert, FM Growl, Fifths Glide. `MinisonicPresets.{h,cpp}`: knobs + cables, applied from an empty patch. VST3 program list behind `kProgram` (1003) → AU factory presets (auval lists all ten). Level-matched to −6 dBFS peak at A4 (`testPresets`); `tools/au-preset-check.cpp` proves the AU's preset choice reaches sound and knobs. The preset index is appended to the state (name only; the project's own values win) |
 
 ## The decisions
 
@@ -175,19 +176,20 @@ The ES lamps are hidden read-only output parameters (`kEs1Live`,
 
 - Hard sync has no band-limiting at the reset (polyBLEP only on the waveform's
   own edges), so high sync ratios alias.
-- No presets, no velocity.
+- No velocity.
 - Oscillator waveforms (saw on OUT1, square on OUT2) are a design choice; the
   article's Fig. 10 routing was not re-checked against the scan for this.
 
 ## Verification run (4 Dec 2026, on the Mac)
 
 ```sh
-tests/run-tests.sh                                   # 58 checks, all pass
+tests/run-tests.sh                                   # 61 checks, all pass
 ./setup-xcode.sh --no-open
 cmake --build build --config Release --target Minisonic      # validator: 47 passed, 0 failed
 cmake --build build --config Release --target Minisonic-au
 auval -v aumu MnSo AECo                              # AU VALIDATION SUCCEEDED
 ctest --test-dir build -C Release                    # 1/1 passed
+c++ -std=c++17 tools/au-preset-check.cpp -framework AudioToolbox -framework CoreFoundation -o /tmp/au-preset-check && /tmp/au-preset-check   # 10 presets, OK
 tools/render-editor/build.sh docs                    # editor.png
 ```
 

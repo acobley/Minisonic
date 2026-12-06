@@ -55,7 +55,7 @@ const ParamDef kParams[kNumParams] = {
 	{kFilterResp,    "Filter Response",    "%",   ParamType::Float, 0.,     100.,    35.,     0.,      1.,     0},
 	{kFilterLevel,   "Filter Level",       "%",   ParamType::Float, 0.,     100.,    80.,     0.,      1.,     0},
 
-	// ENV: +E and -E are ES1's envelope, scaled to up to 5 V (octaves).
+	// ENV: +E and -E are (IN1 + IN2) scaled to up to 5 V (octaves), and inverted.
 	{kEnvPlus,       "ENV +E Level",       "%",   ParamType::Float, 0.,     100.,    50.,     0.,      5.,     0},
 	{kEnvMinus,      "ENV -E Level",       "%",   ParamType::Float, 0.,     100.,    50.,     0.,      5.,     0},
 

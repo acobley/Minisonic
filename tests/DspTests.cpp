@@ -10,6 +10,7 @@
 
 #include "MinisonicDsp.h"
 #include "MinisonicParams.h"
+#include "MinisonicPresets.h"
 
 #include <cmath>
 #include <cstdio>
@@ -426,6 +427,77 @@ void testSemitones ()
 }
 
 //------------------------------------------------------------------------
+/** THE FACTORY PRESETS: each one, applied as the processor applies it,
+    plays A4 for two seconds at a sensible level, finite, and lets go. */
+void testPresets ()
+{
+	const int count = factoryPresetCount ();
+	check (count == 10, "presets: ten factory presets");
+
+	bool decode = true;
+	for (int i = 0; i < count; ++i)
+		decode = decode && presetIndexFromNormalized (presetNormalizedFromIndex (i)) == i      // VST3
+		                && presetIndexFromNormalized (static_cast<double> (i) / count) == i;   // AU wrapper
+	check (decode, "presets: program index decodes from both the VST3 and the AU convention");
+
+	bool allOk = true;
+	for (int p = 0; p < count; ++p)
+	{
+		double values[kNumParams];
+		if (!factoryPresetValues (p, values))
+		{
+			allOk = false;
+			continue;
+		}
+		MinisonicDsp dsp;
+		dsp.setSampleRate (kRate);
+		for (int i = 0; i < kParamCount; ++i)
+			dsp.setParam (static_cast<ParamID> (i), kParams[i].toInternal (values[i]));
+		dsp.reset ();
+
+		int cables = 0;
+		for (int j = 1; j < kNumJacks; ++j)
+			if (isInputJack (j) && dsp.patchSource (j) != kJackNone)
+				++cables;
+
+		double peak = 0.0, sumSq = 0.0;
+		bool fin = true;
+		dsp.noteOn (69);
+		renderProbe (dsp, static_cast<int> (2.0 * kRate), [&] (float l, float r) {
+			fin = fin && std::isfinite (l) && std::isfinite (r);
+			peak = std::max ({peak, (double) std::fabs (l), (double) std::fabs (r)});
+			sumSq += 0.5 * ((double) l * l + (double) r * r);
+		});
+		dsp.noteOff (69);
+		double tail = 0.0;
+		renderProbe (dsp, static_cast<int> (6.0 * kRate), [] (float, float) {});
+		renderProbe (dsp, 4800, [&] (float l, float r) { tail = std::max ({tail, (double) std::fabs (l), (double) std::fabs (r)}); });
+
+		// Two octaves either side: nothing much louder anywhere on the keyboard.
+		double wide = 0.0;
+		for (int note : { 45, 93 })
+		{
+			dsp.reset ();
+			dsp.noteOn (note);
+			renderProbe (dsp, static_cast<int> (2.0 * kRate), [&] (float l, float r) {
+				fin = fin && std::isfinite (l) && std::isfinite (r);
+				wide = std::max ({wide, (double) std::fabs (l), (double) std::fabs (r)});
+			});
+			dsp.noteOff (note);
+			renderProbe (dsp, static_cast<int> (6.0 * kRate), [] (float, float) {});
+		}
+		std::printf ("      %-14s A2/A6 peak %6.2f dBFS\n", factoryPresetName (p), dbfs (wide));
+		allOk = allOk && dbfs (wide) < 0.0;
+
+		const double rms = std::sqrt (sumSq / (2.0 * kRate));
+		std::printf ("      %-14s %2d cables  peak %6.2f dBFS  RMS %6.2f dBFS  after release %7.1f dBFS\n",
+		             factoryPresetName (p), cables, dbfs (peak), dbfs (rms), dbfs (tail));
+		allOk = allOk && fin && cables > 0 && std::fabs (dbfs (peak) + 6.0) < 1.0 && dbfs (tail) < -60.0;
+	}
+	check (allOk, "presets: each plays A4 finite, level-matched to -6 dBFS peak (+-1 dB), silent 6 s after release");
+}
+
+//------------------------------------------------------------------------
 void testMultRingSync ()
 {
 	MinisonicDsp dsp;
@@ -617,6 +689,7 @@ int main ()
 	testFilterIn2 ();
 	testExtIn ();
 	testSemitones ();
+	testPresets ();
 	testEnvelopes ();
 	testRobustness ();
 	std::printf ("\n%s: %d failure(s)\n", gFailures ? "FAILED" : "ALL PASSED", gFailures);

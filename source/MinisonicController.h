@@ -5,6 +5,7 @@
 #pragma once
 
 #include "MinisonicParams.h"
+#include "MinisonicPresets.h"
 
 #include "public.sdk/source/vst/vsteditcontroller.h"
 
@@ -54,7 +55,12 @@ public:
 	void editorDestroyed (Steinberg::Vst::EditorView* editor) SMTG_OVERRIDE;
 
 private:
+	/** A preset chosen from the host's menu: bring the knobs and cables
+	    along (the processor applies the same preset to the sound). */
+	void showPreset (int index);
+
 	std::vector<MinisonicEditor*> mEditors;
+	bool mRestoring = false;
 };
 
 } // namespace Minisonic

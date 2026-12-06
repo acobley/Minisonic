@@ -151,6 +151,21 @@ bool MinisonicProcessor::readExtInput (ProcessData& data)
 }
 
 //------------------------------------------------------------------------
+/** A factory preset: every knob and cable at once, and a clean start -
+    the smoothers jump, the oscillators and envelopes restart - because a
+    whole new patch gliding in from the last one is a mess, not a sweep. */
+void MinisonicProcessor::applyPreset (int index)
+{
+	double values[kNumParams];
+	if (!factoryPresetValues (index, values))
+		return;
+	mProgram = index;
+	for (int i = 0; i < kParamCount; ++i)
+		applyParam (static_cast<ParamID> (i), values[i]);
+	mDsp.reset ();
+}
+
+//------------------------------------------------------------------------
 void MinisonicProcessor::applyParam (ParamID id, double normalized)
 {
 	// kBypass first: it is 1000 and not in the table.
@@ -201,19 +216,31 @@ tresult PLUGIN_API MinisonicProcessor::process (ProcessData& data)
 	// PARAMETERS FIRST, before any early return, or a parameter-only block
 	// (numSamples == 0) would be thrown away. The last point in each queue:
 	// the DSP's smoothers keep a mid-block move from being a step.
+	// TWO PASSES: a preset change first, then any other changes in the same
+	// block, so a knob moved with the preset is not overwritten by it.
 	if (IParameterChanges* changes = data.inputParameterChanges)
 	{
 		const int32 count = changes->getParameterCount ();
-		for (int32 i = 0; i < count; ++i)
+		for (int pass = 0; pass < 2; ++pass)
 		{
-			IParamValueQueue* queue = changes->getParameterData (i);
-			if (queue == nullptr)
-				continue;
-			const int32 points = queue->getPointCount ();
-			int32 offset = 0;
-			ParamValue value = 0.0;
-			if (points > 0 && queue->getPoint (points - 1, offset, value) == kResultTrue)
-				applyParam (queue->getParameterId (), value);
+			for (int32 i = 0; i < count; ++i)
+			{
+				IParamValueQueue* queue = changes->getParameterData (i);
+				if (queue == nullptr)
+					continue;
+				const int32 points = queue->getPointCount ();
+				int32 offset = 0;
+				ParamValue value = 0.0;
+				if (points <= 0 || queue->getPoint (points - 1, offset, value) != kResultTrue)
+					continue;
+				const ParamID id = queue->getParameterId ();
+				if ((id == kProgram) != (pass == 0))
+					continue;
+				if (id == kProgram)
+					applyPreset (presetIndexFromNormalized (value));
+				else
+					applyParam (id, value);
+			}
 		}
 	}
 
@@ -344,6 +371,7 @@ tresult PLUGIN_API MinisonicProcessor::getState (IBStream* state)
 	for (int i = 0; i < kParamCount; ++i)
 		streamer.writeDouble (mNormalized[i]);
 	streamer.writeInt32 (mBypass ? 1 : 0);
+	streamer.writeInt32 (mProgram);   // the preset's NAME, for the host's menu
 	return kResultOk;
 }
 
@@ -380,6 +408,8 @@ tresult PLUGIN_API MinisonicProcessor::setState (IBStream* state)
 	int32 bypass = 0;
 	if (streamer.readInt32 (bypass))
 		mBypass = (bypass != 0);
+	int32 program = 0;
+	mProgram = (streamer.readInt32 (program) && program >= 0 && program < factoryPresetCount ()) ? program : 0;
 
 	// The smoothers must not glide from the last project's values.
 	mDsp.reset ();

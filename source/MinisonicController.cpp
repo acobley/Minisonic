@@ -17,6 +17,11 @@
 using namespace Steinberg;
 using namespace Steinberg::Vst;
 
+namespace {
+/** The factory presets' program list (its id is arbitrary, but fixed). */
+constexpr ProgramListID kPresetListId = 1;
+}
+
 namespace Minisonic {
 
 namespace {
@@ -138,6 +143,29 @@ tresult PLUGIN_API MinisonicController::initialize (FUnknown* context)
 	parameters.addParameter (STR16 ("ES2 Lamp"), STR16 (""), 0, 0.0,
 	                         ParameterInfo::kIsReadOnly | ParameterInfo::kIsHidden, kEs2Live);
 
+	// THE FACTORY PRESETS. The root unit names the program list and the
+	// program-change parameter lives in the root unit: the pairing
+	// Steinberg's AU wrapper looks for to build AU factory presets.
+	// ProgramList::getParameter() is NOT used - it builds its parameter
+	// with null units, a host crash (found in VocalProcessor).
+	UString128 rootName ("Root");
+	addUnit (new Unit (rootName, kRootUnitId, kNoParentUnitId, kPresetListId));
+	UString128 listName ("Factory Presets");
+	auto* list = new ProgramList (listName, kPresetListId, kRootUnitId);
+	auto* selector = new StringListParameter (STR16 ("Preset"), kProgram, STR16 (""),
+	                                          ParameterInfo::kCanAutomate | ParameterInfo::kIsList
+	                                              | ParameterInfo::kIsProgramChange,
+	                                          kRootUnitId);
+	for (int i = 0; i < factoryPresetCount (); ++i)
+	{
+		UString128 name (factoryPresetName (i));
+		list->addProgram (name);
+		selector->appendString (name);
+	}
+	addProgramList (list);
+	selector->setNormalized (0.0);
+	parameters.addParameter (selector);
+
 	return kResultOk;
 }
 
@@ -176,7 +204,27 @@ tresult PLUGIN_API MinisonicController::setComponentState (IBStream* state)
 	int32 bypass = 0;
 	if (streamer.readInt32 (bypass))
 		setParamNormalized (kBypass, bypass ? 1.0 : 0.0);
+	// The preset NAME comes back; its values do not - the project's own
+	// values above are what the user had, tweaks and all.
+	int32 program = 0;
+	if (!streamer.readInt32 (program))
+		program = 0;
+	mRestoring = true;
+	setParamNormalized (kProgram, presetNormalizedFromIndex (program));
+	mRestoring = false;
 	return kResultOk;
+}
+
+//------------------------------------------------------------------------
+void MinisonicController::showPreset (int index)
+{
+	double values[kNumParams];
+	if (!factoryPresetValues (index, values))
+		return;
+	for (int i = 0; i < kParamCount; ++i)
+		setParamNormalized (static_cast<ParamID> (i), values[i]);
+	if (componentHandler != nullptr)
+		componentHandler->restartComponent (kParamValuesChanged);
 }
 
 //------------------------------------------------------------------------
@@ -185,6 +233,8 @@ tresult PLUGIN_API MinisonicController::setParamNormalized (ParamID tag, ParamVa
 	const tresult result = EditControllerEx1::setParamNormalized (tag, value);
 	if (result != kResultOk)
 		return result;
+	if (tag == kProgram && !mRestoring)
+		showPreset (presetIndexFromNormalized (value));
 	for (auto* editor : mEditors)
 		editor->updateControl (tag, value);
 	return result;

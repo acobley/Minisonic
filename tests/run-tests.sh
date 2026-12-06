@@ -5,5 +5,5 @@ set -e
 cd "$(dirname "$0")/.."
 OUT="${TMPDIR:-/tmp}/minisonic-tests"
 c++ -std=c++17 -O2 -Wall -Wextra -fno-finite-math-only -Isource \
-	source/MinisonicDsp.cpp source/MinisonicParams.cpp tests/DspTests.cpp -o "$OUT"
+	source/MinisonicDsp.cpp source/MinisonicParams.cpp source/MinisonicPresets.cpp tests/DspTests.cpp -o "$OUT"
 "$OUT"

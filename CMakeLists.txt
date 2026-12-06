@@ -489,6 +489,7 @@ if(PORT_BUILD_TESTS)
     add_executable(${PLUGIN_NAME}Tests
         source/MinisonicDsp.cpp
         source/MinisonicParams.cpp
+        source/MinisonicPresets.cpp
         tests/DspTests.cpp
     )
     target_compile_features(${PLUGIN_NAME}Tests PRIVATE cxx_std_17)
