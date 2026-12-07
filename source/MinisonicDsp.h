@@ -204,8 +204,19 @@ private:
 	bool   mOscQuant[2] = { false, false };
 	uint32_t mNoiseState = 0x9E3779B9u;
 	Smoothed mNoiseLevel, mRingLevel;
+	/** ORIGINAL: the article's diode ladder (Figs. 11-12), see
+	    MinisonicDsp.cpp. Runs alongside the state-variable filter all the
+	    time, so the FILTER MODEL switch crossfades without a click. */
+	struct Ladder
+	{
+		double v[4] = { 0.0, 0.0, 0.0, 0.0 };   // the four capacitors
+		double u = 0.0;                         // the drive into the ladder, last sample
+		double process (double x, double resonanceHz, double response, double sampleRate);
+	};
+
 	Filter mFilter;
-	Smoothed mFilterFreqOct, mFilterResp, mFilterLevel;
+	Ladder mLadder;
+	Smoothed mFilterFreqOct, mFilterResp, mFilterLevel, mFilterModel;
 	Smoothed mEnvPlus, mEnvMinus;
 	Es mEs[2];
 	Smoothed mEsLevel[2];

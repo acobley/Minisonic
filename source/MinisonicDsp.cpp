@@ -150,7 +150,7 @@ void MinisonicDsp::reset ()
 {
 	for (Smoothed* s : { &mDriftAmount, &mTune, &mSpan, &mOscFreqOct[0], &mOscFreqOct[1], &mOscMod[0], &mOscMod[1],
 	                     &mOscSig[0], &mOscSig[1], &mSyncLev, &mNoiseLevel, &mRingLevel,
-	                     &mFilterFreqOct, &mFilterResp, &mFilterLevel, &mEnvPlus, &mEnvMinus,
+	                     &mFilterFreqOct, &mFilterResp, &mFilterLevel, &mFilterModel, &mEnvPlus, &mEnvMinus,
 	                     &mEsLevel[0], &mEsLevel[1], &mPan[0], &mPan[1], &mOutGain })
 		s->snap ();
 
@@ -161,6 +161,7 @@ void MinisonicDsp::reset ()
 	mOsc[1] = Osc ();
 	mOsc[1].phase = 1.0 / 3.0;
 	mFilter = Filter ();
+	mLadder = Ladder ();
 	for (Es& es : mEs)
 	{
 		es.env = 0.0;
@@ -232,6 +233,7 @@ void MinisonicDsp::setParam (ParamID id, double v)
 		case kFilterFreq:   mFilterFreqOct.set (std::log2 (v)); break;
 		case kFilterResp:   mFilterResp.set (v); break;
 		case kFilterLevel:  mFilterLevel.set (v); break;
+		case kFilterModel:  mFilterModel.set (v >= 0.5 ? 1.0 : 0.0); break;
 
 		case kEnvPlus:      mEnvPlus.set (v); break;
 		case kEnvMinus:     mEnvMinus.set (v); break;
@@ -383,6 +385,119 @@ double MinisonicDsp::Filter::process (double x, double cutoffHz, double response
 	ic1 = finite (ic1);
 	ic2 = finite (ic2);
 	return v2;
+}
+
+//------------------------------------------------------------------------
+// THE ORIGINAL FILTER: G.D. Shaw's diode ladder (PE Minisonic Mk II,
+// Figs. 11-13; Andy, 7 Dec 2026).
+//
+// Four 0.047 uF capacitors between pairs of diodes, the diodes' resistance
+// set by the control current. NO BUFFERS between the stages, so each
+// loads the one before: as an RC ladder,
+//
+//     v1' = w (u  - 2 v1 + v2)      v3' = w (v2 - 2 v3 + v4)
+//     v2' = w (v1 - 2 v2 + v3)      v4' = w (v3 - v4)
+//
+// Its poles are spread out, so it rolls off at about 6 dB/oct near the
+// top of the passband and only reaches 12-15 dB/oct (24 in the end) well
+// above it - the article's "tone control" with RESPONSE at minimum, and
+// its 12-15 dB/oct "in practice".
+//
+// RESPONSE feeds the output back to TR10, the other half of the input
+// pair: u = x - k v4. That attenuates everything but the frequency where
+// the ladder turns 180 degrees - 1.195 w - so the passband DROPS as the
+// peak grows (1 / (1 + k) at DC; the article: the level is "significantly
+// greater" at minimum). Past k = 18.39 it self-oscillates, a sine. The
+// hardware only manages that from about 2 kHz up, so the feedback is
+// weakened below there.
+//
+// The input pair saturates: u goes through tanh. Loud signals compress,
+// and it is what holds self-oscillation at a steady level.
+//
+// Solved by the trapezoidal rule (stable at any cutoff), with the
+// feedback inside the solve (no unit delay, so the peak stays where the
+// FREQ dial says); the tanh is linearised by its secant at the last
+// sample's value.
+//------------------------------------------------------------------------
+namespace {
+/** Where the ladder turns 180 degrees, in units of its w. FREQ is the
+    peak (and the self-oscillation), as it is for the MODERN filter. */
+constexpr double kLadderPeak = 1.1954;
+/** Feedback for self-oscillation at that frequency. */
+constexpr double kLadderCritical = 18.392;
+/** RESPONSE at 100 %: this much past critical (where the hardware allows it). */
+constexpr double kLadderMaxFeedback = 1.2 * kLadderCritical;
+/** Below about this, the feedback fades: the hardware oscillates only
+    from around 2 kHz up. */
+constexpr double kLadderFeedbackKnee = 300.0;
+/** The input pair's drive: a 0.8 saw is compressed by about 2 dB. */
+constexpr double kLadderDrive = 1.2;
+/** The output stage makes back part of the level the feedback takes: at
+    full RESPONSE the passband is about 6 dB down, not 25. */
+constexpr double kLadderMakeUp = 0.5;
+} // anonymous namespace
+
+double MinisonicDsp::Ladder::process (double x, double resonanceHz, double response, double sampleRate)
+{
+	const double fc = resonanceHz / kLadderPeak;
+	const double g = std::tan (kPi * std::min (fc, 0.49 * sampleRate) / sampleRate);
+	const double k = response * kLadderMaxFeedback * resonanceHz / (resonanceHz + kLadderFeedbackKnee);
+
+	// The drive's secant gain at last sample's operating point.
+	const double s = kLadderDrive * (x - k * v[3]);
+	const double G = (std::fabs (s) < 1.0e-6) ? 1.0 : std::tanh (s) / s;
+
+	// (I - gA) v' + g G k v4' e1 = v + gA v + g u e1 + g G x e1
+	const double a[4][4] = {
+		{ 1.0 + 2.0 * g, -g,            0.0,           g * G * k },
+		{ -g,            1.0 + 2.0 * g, -g,            0.0 },
+		{ 0.0,           -g,            1.0 + 2.0 * g, -g },
+		{ 0.0,           0.0,           -g,            1.0 + g },
+	};
+	double m[4][5];
+	const double rhs[4] = {
+		v[0] + g * (u - 2.0 * v[0] + v[1]) + g * G * x,
+		v[1] + g * (v[0] - 2.0 * v[1] + v[2]),
+		v[2] + g * (v[1] - 2.0 * v[2] + v[3]),
+		v[3] + g * (v[2] - v[3]),
+	};
+	for (int r = 0; r < 4; ++r)
+	{
+		for (int c = 0; c < 4; ++c)
+			m[r][c] = a[r][c];
+		m[r][4] = rhs[r];
+	}
+	// Gaussian elimination with partial pivoting (row 1's feedback term
+	// can outweigh its diagonal).
+	for (int i = 0; i < 4; ++i)
+	{
+		int p = i;
+		for (int r = i + 1; r < 4; ++r)
+			if (std::fabs (m[r][i]) > std::fabs (m[p][i]))
+				p = r;
+		if (p != i)
+			for (int c = 0; c < 5; ++c)
+				std::swap (m[i][c], m[p][c]);
+		for (int r = i + 1; r < 4; ++r)
+		{
+			const double f = m[r][i] / m[i][i];
+			for (int c = i; c < 5; ++c)
+				m[r][c] -= f * m[i][c];
+		}
+	}
+	double nv[4];
+	for (int i = 3; i >= 0; --i)
+	{
+		double acc = m[i][4];
+		for (int c = i + 1; c < 4; ++c)
+			acc -= m[i][c] * nv[c];
+		nv[i] = acc / m[i][i];
+	}
+	for (int i = 0; i < 4; ++i)
+		v[i] = finite (nv[i]);
+	// The drive actually applied, through the real tanh, for next time.
+	u = std::tanh (kLadderDrive * (x - k * v[3])) / kLadderDrive;
+	return v[3] * (1.0 + kLadderMakeUp * k);
 }
 
 //------------------------------------------------------------------------
@@ -539,7 +654,13 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 			const double oct = mFilterFreqOct.step (c)
 			                 + clampd (readInput (kJackFilterCv1) + readInput (kJackFilterCv2), -14.0, 14.0);
 			const double hz = clampd (std::exp2 (oct), 10.0, maxHz);
-			const double y = mFilter.process (readInput (kJackFilterIn) + readInput (kJackFilterIn2), hz, mFilterResp.step (c), sr);
+			const double in = readInput (kJackFilterIn) + readInput (kJackFilterIn2);
+			const double resp = mFilterResp.step (c);
+			// Both models run all the time; FILTER MODEL crossfades them.
+			const double modern = mFilter.process (in, hz, resp, sr);
+			const double original = mLadder.process (in, hz, resp, sr);
+			const double mix = mFilterModel.step (c);
+			const double y = modern + (original - modern) * mix;
 			mJack[kJackFilterOut] = rail (y * mFilterLevel.step (c));
 		}
 

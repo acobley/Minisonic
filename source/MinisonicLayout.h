@@ -107,10 +107,16 @@ struct CalButton { double x, y; int osc; };
 constexpr CalButton kCalButtons[] = { { 318, 147, 0 }, { 318, 322, 1 } };
 constexpr double kCalRadius = 6;
 
-/** The SEMI toggles, one per oscillator, under the A=440 button: lever up
-    = FREQ snaps to semitones (kOsc1Quant / kOsc2Quant). */
-struct Toggle { ParamID tag; double x, y; };
-constexpr Toggle kSemiToggles[] = { { kOsc1Quant, 318, 200 }, { kOsc2Quant, 318, 375 } };
+/** The bat-handle toggles: lever up = on (1), with a label above and
+    below. The SEMI toggles, one per oscillator under the A=440 button
+    (FREQ snaps to semitones), and the FILTER's MODEL switch, beside RESP
+    (up = ORIGINAL, the article's diode ladder; down = MODERN). */
+struct Toggle { ParamID tag; double x, y; const char* up; const char* down; };
+constexpr Toggle kToggles[] = {
+	{ kOsc1Quant, 318, 200, "SEMI", "FREE" },
+	{ kOsc2Quant, 318, 375, "SEMI", "FREE" },
+	{ kFilterModel, 658, 322, "ORIGINAL", "MODERN" },
+};
 
 /** The ES lamps, between ATT and DECAY. */
 struct Lamp { double x, y; int es; };

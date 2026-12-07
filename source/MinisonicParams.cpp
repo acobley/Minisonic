@@ -118,6 +118,10 @@ const ParamDef kParams[kNumParams] = {
 	MS_PATCH (kPatchEnvIn1,    "Patch Env In 1",   positionOfSourceJack (kJackEs1EgOut)),
 	MS_PATCH (kPatchEnvIn2,    "Patch Env In 2",   kJackNone),
 #undef MS_PATCH
+
+	// FILTER MODEL: MODERN (the state-variable filter) or ORIGINAL (the
+	// diode ladder). MODERN by default: nothing made before changes.
+	{kFilterModel,   "Filter Model",       "",    ParamType::Bool,  0.,     1.,      0.,      0.,      1.,     1},
 };
 
 //------------------------------------------------------------------------
@@ -220,6 +224,8 @@ const char* enumName (ParamID id, int position)
 		return (position >= 0 && position < kNumSourcePositions) ? jackName (sourceJackOfPosition (position)) : "";
 	if (id == kEs1Hold || id == kEs1Trig || id == kOsc1Quant || id == kOsc2Quant)
 		return position ? "On" : "Off";
+	if (id == kFilterModel)
+		return position ? "Original" : "Modern";
 	return "";
 }
 

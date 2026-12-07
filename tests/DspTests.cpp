@@ -832,6 +832,140 @@ void testHeaderAndAbout ()
 	       "the wordmark fits the About box's header band");
 }
 
+//------------------------------------------------------------------------
+/** FILTER MODEL: MODERN (the state-variable filter) and ORIGINAL (the
+    diode ladder). The ladder should do what the article says its
+    hardware does. */
+void testFilterModels ()
+{
+	std::printf ("\n-- the filter: MODERN and ORIGINAL\n");
+	check (paramDef (kFilterModel).defaultNormalized () == 0.0, "FILTER MODEL defaults to MODERN (old projects unchanged)");
+
+	// The gain at hz through EXT IN -> FILTER IN, after it settles.
+	auto gainDb = [] (double model, double cutoff, double resp, double hz, double amp = 0.05) {
+		MinisonicDsp dsp;
+		dsp.setSampleRate (kRate);
+		unplugAll (dsp);
+		dsp.setPatch (kJackFilterIn, kJackExtIn);
+		setPlain (dsp, kFilterModel, model);
+		setPlain (dsp, kFilterFreq, cutoff);
+		setPlain (dsp, kFilterResp, resp);
+		setPlain (dsp, kFilterLevel, 100.0);
+		dsp.reset ();
+		const int settle = static_cast<int> (kRate * 0.5), n = static_cast<int> (kRate * 0.25);
+		double peak = 0.0;
+		float l = 0.f, r = 0.f;
+		for (int i = 0; i < settle + n; ++i)
+		{
+			const float x = static_cast<float> (amp * std::sin (2.0 * kPi * hz * i / kRate));
+			dsp.render (&l, &r, 1, &x);
+			if (i >= settle)
+				peak = std::max (peak, std::fabs (dsp.jackValue (kJackFilterOut)));
+		}
+		return 20.0 * std::log10 (peak / amp + 1e-12);
+	};
+
+	// MODERN: 12 dB/oct, whatever RESPONSE.
+	const double m1 = gainDb (0, 300, 0, 2400), m2 = gainDb (0, 300, 0, 4800);
+	std::printf ("      MODERN, 300 Hz, RESP 0: 2.4k %.1f dB, 4.8k %.1f dB (%.1f dB/oct)\n", m1, m2, m1 - m2);
+	check (std::fabs ((m1 - m2) - 12.0) < 1.0, "MODERN: 12 dB/oct");
+
+	// ORIGINAL at RESP 0: unity in the passband, a gentle (about 6 dB/oct)
+	// roll-off near it that steepens to 12-15 dB/oct well above.
+	const double dc = gainDb (1, 2000, 0, 50);
+	const double near1 = gainDb (1, 4000, 0, 800), near2 = gainDb (1, 4000, 0, 1600);
+	const double far1 = gainDb (1, 1000, 0, 1000), far2 = gainDb (1, 1000, 0, 2000);
+	std::printf ("      ORIGINAL, RESP 0: passband %.1f dB; near the top %.1f dB/oct; an octave above FREQ %.1f dB/oct\n",
+	             dc, near1 - near2, far1 - far2);
+	check (std::fabs (dc) < 0.5, "ORIGINAL: unity passband at RESP 0");
+	check (near1 - near2 > 4.0 && near1 - near2 < 9.0, "ORIGINAL: about 6 dB/oct near the passband (the article's tone control)");
+	check (far1 - far2 > 11.0 && far1 - far2 < 17.0, "ORIGINAL: 12-15 dB/oct around FREQ (the article's \"in practice\")");
+
+	// RESPONSE: the peak at FREQ grows, and the passband DROPS (the
+	// MODERN one does not).
+	const double pass0 = gainDb (1, 3000, 0, 100), pass70 = gainDb (1, 3000, 70, 100);
+	const double peak70 = gainDb (1, 3000, 70, 3000), off70 = gainDb (1, 3000, 70, 2000);
+	const double mPass0 = gainDb (0, 3000, 0, 100), mPass70 = gainDb (0, 3000, 70, 100);
+	std::printf ("      ORIGINAL 3 kHz: passband %.1f -> %.1f dB at RESP 70 %%, peak %.1f dB (vs %.1f at 2 kHz); MODERN passband %.1f -> %.1f\n",
+	             pass0, pass70, peak70, off70, mPass0, mPass70);
+	check (pass70 < pass0 - 2.0, "ORIGINAL: RESPONSE takes level out of the passband");
+	check (std::fabs (mPass70 - mPass0) < 0.5, "MODERN: RESPONSE leaves the passband alone");
+	check (peak70 > pass70 + 6.0 && peak70 > off70 + 3.0, "ORIGINAL: RESPONSE makes a peak at FREQ");
+
+	// Self-oscillation: at RESP 100 % from about 2 kHz up, with no input -
+	// a steady sine at FREQ - and not low down.
+	auto selfOsc = [] (double cutoff, double& hzOut) {
+		MinisonicDsp dsp;
+		dsp.setSampleRate (kRate);
+		unplugAll (dsp);
+		dsp.setPatch (kJackFilterIn, kJackExtIn);
+		setPlain (dsp, kFilterModel, 1);
+		setPlain (dsp, kFilterFreq, cutoff);
+		setPlain (dsp, kFilterResp, 100.0);
+		setPlain (dsp, kFilterLevel, 100.0);
+		dsp.reset ();
+		float l = 0.f, r = 0.f, kick = 0.01f, zero = 0.f;
+		dsp.render (&l, &r, 1, &kick);
+		const int settle = static_cast<int> (kRate * 1.0), n = static_cast<int> (kRate * 0.5);
+		double peak = 0.0, last = 0.0;
+		int crossings = 0;
+		for (int i = 0; i < settle + n; ++i)
+		{
+			dsp.render (&l, &r, 1, &zero);
+			const double v = dsp.jackValue (kJackFilterOut);
+			if (i >= settle)
+			{
+				peak = std::max (peak, std::fabs (v));
+				crossings += (last <= 0.0 && v > 0.0);
+			}
+			last = v;
+		}
+		hzOut = crossings / 0.5;
+		return peak;
+	};
+	double hz4k = 0.0, hz500 = 0.0, hz12k = 0.0;
+	const double osc4k = selfOsc (4000, hz4k), osc12k = selfOsc (12000, hz12k), osc500 = selfOsc (500, hz500);
+	std::printf ("      self-oscillation at RESP 100 %%: 4 kHz dial -> %.3f at %.0f Hz; 12 kHz -> %.3f at %.0f Hz; 500 Hz -> %.5f\n",
+	             osc4k, hz4k, osc12k, hz12k, osc500);
+	check (osc4k > 0.05 && osc4k < 2.0 && std::fabs (hz4k / 4000.0 - 1.0) < 0.06,
+	       "ORIGINAL: self-oscillates at FREQ (4 kHz), steady and bounded");
+	check (osc12k > 0.05 && osc12k < 2.0 && std::fabs (hz12k / 12000.0 - 1.0) < 0.06, "ORIGINAL: and at 12 kHz");
+	check (osc500 < 0.001, "ORIGINAL: no self-oscillation low down (the hardware's starts about 2 kHz)");
+
+	// The input pair saturates: a loud input is compressed, a quiet one not.
+	const double quiet = gainDb (1, 8000, 0, 200, 0.05), loud = gainDb (1, 8000, 0, 200, 1.0);
+	std::printf ("      ORIGINAL drive: 0.05 in %.2f dB, 1.0 in %.2f dB\n", quiet, loud);
+	check (std::fabs (quiet) < 0.3 && loud < -1.0 && loud > -6.0, "ORIGINAL: loud input compressed (diode warmth), quiet input clean");
+
+	// Abuse: full RESPONSE, its own output fed back in, audio-rate FM from
+	// both oscillators and the cutoff swept from the bottom to the top.
+	{
+		MinisonicDsp dsp;
+		dsp.setSampleRate (kRate);
+		unplugAll (dsp);
+		setPlain (dsp, kFilterModel, 1);
+		setPlain (dsp, kFilterResp, 100.0);
+		dsp.setPatch (kJackSumIn1, kJackOsc1Out1);
+		dsp.setPatch (kJackSumIn2, kJackFilterOut);
+		dsp.setPatch (kJackFilterIn, kJackSumOut);
+		dsp.setPatch (kJackFilterCv1, kJackOsc2Out1);
+		dsp.setPatch (kJackPan1, kJackFilterOut);
+		dsp.reset ();
+		bool ok = true;
+		double peak = 0.0;
+		for (int step = 0; step <= 20; ++step)
+		{
+			setPlain (dsp, kFilterFreq, 20.0 * std::pow (1000.0, step / 20.0));
+			renderProbe (dsp, 2400, [&] (float l, float r) {
+				ok = ok && std::isfinite (l) && std::isfinite (r);
+				peak = std::max (peak, std::fabs (dsp.jackValue (kJackFilterOut)));
+			});
+		}
+		std::printf ("      ORIGINAL abused (feedback, FM, full sweep): peak %.2f\n", peak);
+		check (ok && peak < 4.5, "ORIGINAL: finite and bounded under feedback, FM and a full sweep");
+	}
+}
+
 } // anonymous namespace
 
 //------------------------------------------------------------------------
@@ -850,6 +984,7 @@ int main ()
 	testPresets ();
 	testEnvelopes ();
 	testRobustness ();
+	testFilterModels ();
 	testHeaderAndAbout ();
 	std::printf ("\n%s: %d failure(s)\n", gFailures ? "FAILED" : "ALL PASSED", gFailures);
 	return gFailures;

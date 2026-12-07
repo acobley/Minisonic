@@ -245,6 +245,12 @@ enum Param : ParamID
 	kPatchEnvIn1,
 	kPatchEnvIn2,
 
+	/** FILTER MODEL (Andy, 7 Dec 2026): 0 = MODERN, the plug-in's own
+	    state-variable low-pass; 1 = ORIGINAL, a model of the article's
+	    diode ladder (Figs. 11-12). MODERN by default, so projects and
+	    presets made before it sound as they did. */
+	kFilterModel,
+
 	kNumParams,
 
 	/** Standard VST3 bypass. 1000, FAR PAST THE END OF THE TABLE: kParams

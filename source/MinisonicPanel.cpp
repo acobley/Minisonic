@@ -288,11 +288,11 @@ void Backdrop::draw (CDrawContext* context)
 			drawLettering (context, k.label, Text::kLabel, Palette::kInk, k.x + k.labelDx,
 			               k.y - k.r - 14 + k.labelDy);
 
-	// ---- the SEMI toggles' labels: SEMI by the up throw ---------------
-	for (const auto& t : Layout::kSemiToggles)
+	// ---- the toggles' labels: the "on" word by the up throw ---------
+	for (const auto& t : Layout::kToggles)
 	{
-		drawLettering (context, "SEMI", Text::kJack, Palette::kInk, t.x, t.y - 20.0);
-		drawLettering (context, "FREE", Text::kJack, Palette::kInkSoft, t.x, t.y + 20.0);
+		drawLettering (context, t.up, Text::kJack, Palette::kInk, t.x, t.y - 20.0);
+		drawLettering (context, t.down, Text::kJack, Palette::kInkSoft, t.x, t.y + 20.0);
 	}
 
 	// ---- ES.1 MANUAL's button labels (the buttons are controls) ---------

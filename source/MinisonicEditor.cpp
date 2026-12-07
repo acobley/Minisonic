@@ -163,8 +163,8 @@ void MinisonicEditor::buildViews (CFrame* target)
 		mControls[k.tag] = knob;
 	}
 
-	// ---- SEMI toggles -----------------------------------------------------
-	for (const auto& t : Layout::kSemiToggles)
+	// ---- the toggles: SEMI x 2, FILTER MODEL -----------------------------
+	for (const auto& t : Layout::kToggles)
 	{
 		auto* toggle = new Panel::Toggle (CRect (t.x - 9, t.y - 15, t.x + 9, t.y + 15), this, static_cast<int32_t> (t.tag));
 		toggle->setValueNormalized (static_cast<float> (normalizedOf (t.tag)));
