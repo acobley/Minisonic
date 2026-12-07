@@ -30,7 +30,7 @@ struct Preset
 #define MS_PRESET(name, v, c) { name, v, static_cast<int> (std::size (v)), c, static_cast<int> (std::size (c)) }
 
 //------------------------------------------------------------------------
-// 1. CLASSIC BASS - saw and square two octaves down, summed into the
+// 1. CLASSIC BASS - two saws, the second two octaves down, summed into the
 //    filter, a snappy +E sweep. Mono, centre.
 const Value kBassV[] = {
 	{ kOsc1Freq, 110.0 }, { kOsc1Sig, 80.0 },
@@ -39,7 +39,7 @@ const Value kBassV[] = {
 	{ kEnvPlus, 46.0 },
 	{ kEs1Attack, 2.0 }, { kEs1Decay, 380.0 }, { kEs1Level, 90.0 },
 	{ kPan1, 0.0 },
-	{ kOutputLevel, -4.2 },
+	{ kOutputLevel, -1.5 },
 };
 const Cable kBassC[] = {
 	{ kJackKbdCv1, kJackOsc1Cv1 }, { kJackKbdCv2, kJackOsc2Cv1 },
@@ -103,7 +103,7 @@ const Value kBellV[] = {
 	{ kEs1Attack, 1.0 }, { kEs1Decay, 2600.0 }, { kEs1Level, 90.0 },
 	{ kEs2Attack, 1.0 }, { kEs2Decay, 1400.0 }, { kEs2Level, 25.0 },
 	{ kPan1, -20.0 }, { kPan2, 25.0 },
-	{ kOutputLevel, -1.9 },
+	{ kOutputLevel, -0.7 },
 };
 const Cable kBellC[] = {
 	{ kJackKbdCv1, kJackOsc1Cv1 }, { kJackKbdCv2, kJackOsc2Cv1 },
@@ -124,7 +124,7 @@ const Value kWindV[] = {
 	{ kEnvPlus, 16.0 },
 	{ kEs1Attack, 1200.0 }, { kEs1Decay, 3500.0 }, { kEs1Level, 80.0 },
 	{ kPan1, 0.0 },
-	{ kOutputLevel, 5.0 },
+	{ kOutputLevel, 5.4 },
 };
 const Cable kWindC[] = {
 	{ kJackNoise, kJackFilterIn }, { kJackKbdCv3, kJackFilterCv1 },
@@ -133,7 +133,7 @@ const Cable kWindC[] = {
 };
 
 //------------------------------------------------------------------------
-// 6. PLUCK - a square through a resonant filter slammed open by a short
+// 6. PLUCK - a saw through a resonant filter slammed open by a short
 //    +E: the filter does the plucking.
 const Value kPluckV[] = {
 	{ kOsc1Freq, 440.0 }, { kOsc1Sig, 80.0 },
@@ -141,7 +141,7 @@ const Value kPluckV[] = {
 	{ kEnvPlus, 80.0 },
 	{ kEs1Attack, 1.0 }, { kEs1Decay, 320.0 }, { kEs1Level, 90.0 },
 	{ kPan1, 0.0 },
-	{ kOutputLevel, -2.4 },
+	{ kOutputLevel, -1.8 },
 };
 const Cable kPluckC[] = {
 	{ kJackKbdCv1, kJackOsc1Cv1 }, { kJackKbdCv3, kJackFilterCv1 },
@@ -161,7 +161,7 @@ const Value kDrumV[] = {
 	{ kEs1Attack, 1.0 }, { kEs1Decay, 420.0 }, { kEs1Level, 100.0 },
 	{ kEs2Attack, 1.0 }, { kEs2Decay, 160.0 }, { kEs2Level, 45.0 },
 	{ kPan1, 0.0 }, { kPan2, 0.0 },
-	{ kOutputLevel, -3.8 },
+	{ kOutputLevel, -3.0 },
 };
 const Cable kDrumC[] = {
 	{ kJackKbdTrig1, kJackEs1Trig }, { kJackKbdTrig2, kJackEs2Trig },

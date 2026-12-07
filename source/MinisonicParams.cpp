@@ -127,7 +127,7 @@ const ParamDef kParams[kNumParams] = {
 //
 //   keyboard CV1 -> OSC1, CV2 -> OSC2, CV3 -> filter (key tracking)
 //   OSC1 sawtooth -> filter -> ES/VCA1 -> PAN 1
-//   OSC2 square, an octave down -> ES/VCA2 -> PAN 2
+//   OSC2 saw (OUT2), an octave down -> ES/VCA2 -> PAN 2
 //   +E (ES1's envelope) -> filter CV2: the filter sweep
 //   keyboard TRIG1 / TRIG2 -> ES1 / ES2
 //------------------------------------------------------------------------

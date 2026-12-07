@@ -550,15 +550,26 @@ void testMultRingSync ()
 		check (fin && std::fabs (s.jackValue (kJackSumOut)) <= 16.0, "SUM: fed back into itself stays finite and bounded");
 	}
 
-	// RING: square x itself = sig^2 * ring level, a constant away from the
-	// band-limited edges.
+	// RING: OSC1's saw times itself = saw^2 x ring level, every sample.
 	dsp.setPatch (kJackRingA, kJackMultOut2);
 	dsp.setPatch (kJackRingB, kJackMultOut3);
 	renderProbe (dsp, 1000, [] (float, float) {});
-	const double expect = 0.8 * 0.8 * 0.8;
 	int near = 0, n = 2000;
-	renderProbe (dsp, n, [&] (float, float) { near += std::fabs (dsp.jackValue (kJackRingOut) - expect) < 1e-6; });
-	check (near > n * 9 / 10, "RING: A x B x level (square times itself is a constant)");
+	renderProbe (dsp, n, [&] (float, float) {
+		const double v = dsp.jackValue (kJackOsc1Out2);
+		near += std::fabs (dsp.jackValue (kJackRingOut) - v * v * 0.8) < 1e-6;
+	});
+	check (near == n, "RING: A x B x level");
+
+	// OUT1 and OUT2: the same saw (the hardware's MOD and SIG outputs).
+	{
+		bool same = true;
+		renderProbe (dsp, 2000, [&] (float, float) {
+			same = same && dsp.jackValue (kJackOsc1Out1) == dsp.jackValue (kJackOsc1Out2)
+			       && dsp.jackValue (kJackOsc2Out1) == dsp.jackValue (kJackOsc2Out2);
+		});
+		check (same, "OSC OUT1 and OUT2 carry the same saw");
+	}
 
 	// SYNC: OSC2 hard-synced to OSC1 runs at OSC1's frequency.
 	dsp.setPatch (kJackOsc2Sync, kJackOsc1Out2);
@@ -572,6 +583,66 @@ void testMultRingSync ()
 	// Rising zero crossings of a synced saw: one at the reset each cycle
 	// plus one mid-ramp, so the count is a multiple of 220.
 	check (std::fabs (std::fmod (synced + 1.0, 220.0) - 1.0) < 1.0, "SYNC 100 %: OSC2 locks to OSC1's period");
+
+	// THE HARDWARE'S SOFT LOCK: a small spike only resets OSC2 near the end
+	// of its ramp, so OSC2 (640 Hz free) pulls up to exactly 3 x 220 Hz,
+	// and every cycle is a whole ramp - no jumps mid-cycle.
+	double fullRamp = 0.0;
+	auto resets = [&] (double seconds, double& smallestRamp) {
+		int count = 0;
+		fullRamp = 0.0;
+		double last = dsp.jackValue (kJackOsc2Out1), top = -10.0;
+		bool armed = true;
+		smallestRamp = 10.0;
+		bool first = true;
+		renderProbe (dsp, static_cast<int> (seconds * kRate), [&] (float, float) {
+			const double v = dsp.jackValue (kJackOsc2Out1);
+			top = std::max (top, v);
+			if (v - last >= 0.0)
+				armed = true;
+			else if (armed && v - last < -0.3)
+			{
+				armed = false;
+				if (!first)
+				{
+					smallestRamp = std::min (smallestRamp, top);
+					fullRamp = std::max (fullRamp, top);
+				}
+				first = false;
+				++count;
+				top = -10.0;
+			}
+			last = v;
+		});
+		return count;
+	};
+	setPlain (dsp, kOsc2Freq, 640.0);
+	setPlain (dsp, kOsc2SyncLev, 100.0 * 0.2 / 4.75);   // a spike of 0.2 ramp heights
+	dsp.reset ();
+	renderProbe (dsp, 9600, [] (float, float) {});
+	double lowTop = 0.0;
+	const int locked = resets (1.0, lowTop);
+	std::printf ("      OSC2 640 Hz free, small sync: %d resets in 1 s, shortest ramp peaks at %.2f of a full one\n",
+	             locked, lowTop / fullRamp);
+	check (std::abs (locked - 660) <= 1, "SYNC low: OSC2 pulls into lock at 3 x OSC1 (660 Hz)");
+	// A spike of 0.2 can only reset a ramp past 0.8 of the way: its peak
+	// is at least 2 x 0.8 - 1 = 0.6 of a full ramp's.
+	check (lowTop / fullRamp > 0.6, "SYNC low: resets only near the threshold, so every ramp is nearly whole");
+
+	setPlain (dsp, kOsc2SyncLev, 0.0);
+	dsp.reset ();
+	renderProbe (dsp, 9600, [] (float, float) {});
+	const int free = resets (1.0, lowTop);
+	check (std::abs (free - 640) <= 1, "SYNC 0 %: OSC2 runs free at 640 Hz");
+
+	// The sync source's SIG almost off: on the hardware the pulse came from
+	// the comparator, so it still syncs.
+	setPlain (dsp, kOsc1Sig, 5.0);
+	setPlain (dsp, kOsc2SyncLev, 100.0);
+	dsp.reset ();
+	renderProbe (dsp, 9600, [] (float, float) {});
+	const int quiet = resets (1.0, lowTop);
+	check (quiet >= 659 && quiet <= 661, "SYNC: OSC1 at 5 % SIG still hard-syncs OSC2");
 }
 
 //------------------------------------------------------------------------

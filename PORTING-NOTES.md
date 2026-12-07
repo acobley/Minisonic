@@ -21,6 +21,7 @@ jack for every module input and output and **no internal routing**.
 | 6 Dec 2026 | **MULT split into MULT and SUM** (Andy): MULT is 1 in → 3 exact copies; SUM is 3 in → 1 out, unity gain. Jacks 18–21 (the old mult's) became MULT OUT1–3 and SUM OUT, so the 22 patch positions are unchanged; MULT IN and SUM IN1–3 are appended inputs 39–42 that reuse the old mult's patch parameters (44–47). Old test projects that used the mult will lose those cables |
 | 6 Dec 2026 | **ES/VCA and ENV: no internal routing** (Andy): each ES/VCA has TRIG IN, AUDIO IN, AUDIO OUT, EG OUT (only EG → its own VCA stays inside); ENV has IN1 + IN2 (summed) and two +E and two −E outputs. Default patch adds ES1 EG OUT → ENV IN1, so it sounds the same. Patch panel now three rows; editor 1230 × 730. State version 2 |
 | 6 Dec 2026 | **10 factory presets** (Andy): Classic Bass, Sync Lead, Slow Strings, Ring Bell, Howling Wind, Pluck, Analog Drum, Red Alert, FM Growl, Fifths Glide. `MinisonicPresets.{h,cpp}`: knobs + cables, applied from an empty patch. VST3 program list behind `kProgram` (1003) → AU factory presets (auval lists all ten). Level-matched to −6 dBFS peak at A4 (`testPresets`); `tools/au-preset-check.cpp` proves the AU's preset choice reaches sound and knobs. The preset index is appended to the state (name only; the project's own values win) |
+| 7 Dec 2026 | **VCO made to match the schematic** (Andy, after comparing with Fig. 4 of the PE article in Dropbox/Eurorack/minisonic2.pdf): OUT2 is now a second copy of the saw (no square: the hardware has none), both outputs AC-coupled at 0.72 Hz; SYNC is the hardware's threshold-and-spike sync instead of a phase multiply (see the SYNC LEV row). Presets that used the square were re-trimmed to −6 dBFS: Bass −1.5, Bell −0.7, Wind +5.4, Pluck −1.8, Drum −3.0 |
 
 ## The decisions
 
@@ -56,8 +57,8 @@ are 0/1 and are read through a Schmitt trigger (high above 0.5, low below
 | Module | Controls | Jacks | Notes |
 |---|---|---|---|
 | Keyboard | PORT (glide, 1 ms = off … 5 s), TUNE (±12 st), SPAN (0–2×) | CV1–3 out (same CV), TRIG1–2 out (same gate) | Mono, last-note priority, **single trigger** (legato does not retrigger), CV holds on release. **0 V = A4** (note 69) |
-| OSC 1, OSC 2 | FREQ (8 Hz–8 kHz, log), MOD (CV2 depth), SIG (level) | CV1 (unattenuated), CV2 (× MOD), OUT1 = **sawtooth**, OUT2 = **square**; OSC2 also SYNC in | polyBLEP. Default FREQ = 440 Hz (OSC1) and 220 Hz (OSC2), so keyboard CV1 plays concert pitch |
-| SYNC LEV | 0–100 % | — | On a rising edge at OSC2 SYNC, OSC2's phase is multiplied by (1 − level): 100 % is hard sync |
+| OSC 1, OSC 2 | FREQ (8 Hz–8 kHz, log), MOD (CV2 depth), SIG (level) | CV1 (unattenuated), CV2 (× MOD), OUT1 and OUT2 = the **same sawtooth** (the hardware's MOD and SIG outputs), AC-coupled at 0.72 Hz like its 22 µF caps; OSC2 also SYNC in | polyBLEP. Default FREQ = 440 Hz (OSC1) and 220 Hz (OSC2), so keyboard CV1 plays concert pitch |
+| SYNC LEV | 0–100 % | — | The hardware's spike sync (Fig. 4/5): a reset step at SYNC (a saw's fall, drop > 0.05/sample) puts a spike of level × 4.75 ramp heights on OSC2's ramp, which resets only if ramp + spike reaches the threshold. Low = pull-in lock at whole-number ratios, clean saw; ≥ 21 % = hard sync. Spikes that don't reset show on the output (one sample, 2 µs-equivalent area - an estimate) |
 | DRIFT | 0–100 % (default 0) | — | Slow per-oscillator wander (±6 c) plus warm-up settle (≤30 c, τ 30 s); see below |
 | Noise | level | NOISE out | White (xorshift) |
 | Ring | level | A, B in, OUT | A × B × level |
@@ -84,7 +85,7 @@ worst case in the tests: +9.7 dBFS out of a deliberately vicious patch.
 ```
 KBD CV1 → OSC1 CV1      KBD CV2 → OSC2 CV1      KBD CV3 → FILTER CV1
 OSC1 OUT1 (saw) → FILTER IN → FILTER OUT → ES1 IN → ES1 OUT → PAN.1
-OSC2 OUT2 (square, octave down) → ES2 IN → ES2 OUT → PAN.2
+OSC2 OUT2 (saw, octave down) → ES2 IN → ES2 OUT → PAN.2
 ES1 EG OUT → ENV IN1     ENV +E → FILTER CV2
 KBD TRIG1 → ES1 TRIG      KBD TRIG2 → ES2 TRIG
 ```
@@ -195,8 +196,6 @@ The ES lamps are hidden read-only output parameters (`kEs1Live`,
 - Hard sync has no band-limiting at the reset (polyBLEP only on the waveform's
   own edges), so high sync ratios alias.
 - No velocity.
-- Oscillator waveforms (saw on OUT1, square on OUT2) are a design choice; the
-  article's Fig. 10 routing was not re-checked against the scan for this.
 
 ## Verification run (4 Dec 2026, on the Mac)
 

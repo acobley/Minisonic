@@ -113,9 +113,10 @@ public:
 private:
 	struct Osc
 	{
-		double phase = 0.0;
-		GateReader sync;
-		double lastSync = 0.0;
+		double phase = 0.0;      // the integrator's ramp: 0 = discharged, 1 = the comparator's threshold
+		double lastSync = 0.0;   // the SYNC input last sample, to find its reset step
+		bool   syncArmed = true; // a step fires one spike; re-armed once the input rises again
+		double dcX = 0.0, dcY = 0.0;   // the output coupling capacitor (a one-pole high-pass)
 	};
 
 	/** DRIFT. Real oscillators are never quite still: the pitch wanders
@@ -170,6 +171,7 @@ private:
 	void   updateOscFreq (int o);
 
 	double mSampleRate = 44100.0;
+	double mCouplingR = 0.0;   // the coupling capacitor's pole, per sample
 	double mSmoothCoeff = 0.0;
 
 	// ---- the patch: source jack for each receiving jack ----

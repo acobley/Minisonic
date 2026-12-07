@@ -35,6 +35,33 @@ constexpr double kWarmUpCents = 30.0;
 constexpr double kWarmUpTau   = 30.0;
 constexpr double kWanderSmoothSeconds = 1.2;
 
+/** THE VCO, after G.D. Shaw's Fig. 4 (PE Minisonic Mk II, 1975). The core
+    is an integrator ramping up to a comparator threshold, reset by a FET:
+    a rising sawtooth, nominally 1 V peak to peak. Both of the hardware's
+    outputs (MOD LEVEL and SIG LEVEL) carry that same saw through a 22 uF
+    coupling capacitor into a 10k pot, so OUT1 and OUT2 here are the same
+    saw, AC-coupled at the same corner (Andy, 7 Dec 2026). */
+constexpr double kCouplingHz = 0.72;   // 1 / (2 pi x 10k x 22 uF)
+
+/** SYNC, as the hardware does it: VCO1's comparator fires as it resets,
+    and that pulse - through D1, R79 and the SYNC pot VR16, at most 4.75 V
+    - lands on VCO2's integrator as a spike on top of its ~1 V ramp. VCO2
+    resets only if ramp + spike reaches its threshold. So a small spike
+    only fires the reset near the end of a cycle: VCO2 pulls into lock at a
+    whole-number ratio and its saw stays clean (Fig. 5's 8th, 7th and 3rd
+    harmonic locks). More spike, lower ratio and a shorter ramp; a spike of
+    a whole ramp height or more resets it every time - hard sync. */
+constexpr double kSyncSpikeMax = 4.75;      // the spike at full SYNC LEV, in ramp heights (4.75 V / 1 V)
+/** What fires a spike: the input dropping by more than this in one
+    sample - a saw's reset (or a gate's release). Small, so OSC1 still
+    syncs OSC2 with its SIG turned almost off: on the hardware the sync
+    came from the comparator, whatever the SIG pot said. */
+constexpr double kSyncStep = 0.05;
+/** The spike also shows on VCO2's output where it does not reset it (the
+    small spikes in Fig. 5). It is a few microseconds wide - an estimate;
+    the article gives none - so it is drawn as one sample of the same area. */
+constexpr double kSpikeSeconds = 2.0e-6;
+
 /** polyBLEP: the band-limiting correction at a waveform step. */
 inline double polyBlep (double t, double dt)
 {
@@ -112,6 +139,7 @@ void MinisonicDsp::setSampleRate (double sampleRate)
 	mSampleRate = (sampleRate > 1000.0) ? sampleRate : 44100.0;
 	mSmoothCoeff = 1.0 - std::exp (-1.0 / (kSmoothSeconds * mSampleRate));
 	mDriftSmoothCoeff = 1.0 - std::exp (-1.0 / (kWanderSmoothSeconds * mSampleRate));
+	mCouplingR = std::exp (-2.0 * 3.14159265358979323846 * kCouplingHz / mSampleRate);
 	updateEsCoeffs (mEs[0]);
 	updateEsCoeffs (mEs[1]);
 	updatePortCoeff ();
@@ -457,26 +485,44 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 			const double hz = clampd (std::exp2 (oct), 0.01, maxHz);
 			const double dt = hz / sr;
 
-			// SYNC (OSC2 only): on a rising edge at SYNC, pull the phase
-			// back toward zero by SYNC LEV - all the way at 100 %.
-			const double syncLev = (o == 1) ? mSyncLev.step (c) : 0.0;
+			// SYNC (OSC2 only): a reset step at the SYNC input is VCO1's
+			// comparator firing; it puts a spike of SYNC LEV x 4.75 ramp
+			// heights on this ramp, which resets only if the two together
+			// reach the threshold. Otherwise the spike just shows.
+			double spike = 0.0;
 			if (o == 1)
 			{
-				const bool wasHigh = osc.sync.high;
-				if (osc.sync.read (readInput (kJackOsc2Sync)) && !wasHigh)
-					osc.phase *= (1.0 - syncLev);
+				const double syncLev = mSyncLev.step (c);
+				const double in = readInput (kJackOsc2Sync);
+				const double step = in - osc.lastSync;
+				osc.lastSync = in;
+				if (step >= 0.0)
+					osc.syncArmed = true;
+				else if (osc.syncArmed && step < -kSyncStep && syncLev > 0.0)
+				{
+					osc.syncArmed = false;
+					const double height = syncLev * kSyncSpikeMax;
+					if (osc.phase + height >= 1.0)
+						osc.phase = 0.0;
+					else
+						spike = height * kSpikeSeconds * sr;
+				}
 			}
 
 			const double t = osc.phase;
-			const double saw = 2.0 * t - 1.0 - polyBlep (t, dt);
-			double t2 = t + 0.5;
-			if (t2 >= 1.0)
-				t2 -= 1.0;
-			const double square = ((t < 0.5) ? 1.0 : -1.0) + polyBlep (t, dt) - polyBlep (t2, dt);
+			const double ramp = 2.0 * t - 1.0 - polyBlep (t, dt) + 2.0 * spike;
 
-			const double sig = mOscSig[o].step (c);
-			mJack[(o == 0) ? kJackOsc1Out1 : kJackOsc2Out1] = saw * sig;
-			mJack[(o == 0) ? kJackOsc1Out2 : kJackOsc2Out2] = square * sig;
+			// The coupling capacitor: no DC, so a ramp shortened by sync
+			// stays centred (and a very slow one sags, as the hardware's did).
+			const double ac = ramp - osc.dcX + mCouplingR * osc.dcY;
+			osc.dcX = ramp;
+			osc.dcY = ac;
+
+			// OUT1 and OUT2: the same saw - the hardware's MOD and SIG
+			// outputs, both taken from the integrator.
+			const double out = ac * mOscSig[o].step (c);
+			mJack[(o == 0) ? kJackOsc1Out1 : kJackOsc2Out1] = out;
+			mJack[(o == 0) ? kJackOsc1Out2 : kJackOsc2Out2] = out;
 
 			osc.phase += dt;
 			if (osc.phase >= 1.0)
