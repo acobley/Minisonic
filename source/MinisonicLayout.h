@@ -52,8 +52,8 @@ constexpr Box kBoxes[] = {
 	{ { 50, 140, 200, 360 }, "KEYBOARD", 125 },
 	{ { 220, 120, 460, 235 }, "OSC.1", 360 },
 	{ { 220, 295, 460, 410 }, "OSC.2", 360 },
-	{ { 475, 140, 545, 245 }, "NOISE", 510 },
-	{ { 475, 260, 545, 410 }, "RING", 510 },
+	{ { 475, 120, 545, 284 }, "NOISE", 510 },
+	{ { 475, 296, 545, 410 }, "RING", 510 },
 	{ { 560, 140, 690, 365 }, "FILTER", 625 },
 	{ { 705, 140, 775, 365 }, "ENV.", 740 },
 	{ { 790, 120, 1010, 235 }, "ES/VCA.1", 900 },
@@ -78,8 +78,8 @@ constexpr Knob kKnobs[] = {
 	{ kOsc2Mod,     360, 363, 18, Cap::Green, "MOD" },
 	{ kOsc2Sig,     425, 363, 18, Cap::Green, "SIG" },
 
-	{ kNoiseLevel,  510, 202, 18, Cap::Yellow, "" },
-	{ kRingLevel,   510, 312, 18, Cap::Yellow, "" },
+	{ kNoiseLevel,  510, 160, 18, Cap::Yellow, "" },
+	{ kRingLevel,   510, 336, 18, Cap::Yellow, "" },
 
 	{ kFilterFreq,  598, 202, 18, Cap::Black, "FREQ" },
 	{ kFilterResp,  598, 315, 18, Cap::Black, "RESP" },
@@ -112,16 +112,29 @@ constexpr double kCalRadius = 6;
     (FREQ snaps to semitones), and the FILTER's MODEL switch, beside RESP
     (up = ORIGINAL, the article's diode ladder; down = MODERN), and each
     ES/VCA's MODEL switch to the right of LEV (up = ORIGINAL, Fig. 8), and
-    the RING's under its knob (up = ORIGINAL, Fig. 16; the box reaches
-    down to OSC.2's bottom to make room). */
-struct Toggle { ParamID tag; double x, y; const char* up; const char* down; };
+    the RING's under its knob (up = ORIGINAL, Fig. 16). NOISE has two
+    under its knob: MODEL (up = ORIGINAL, Fig. 17) and a three-way COLOUR
+    (up BLUE, centre WHITE, down RED). The NOISE and RING boxes run from
+    OSC.1's top to OSC.2's bottom; these three are labelled beside the
+    lever, as the column is only 70 wide. */
+struct Toggle
+{
+	ParamID tag;
+	double x, y;
+	const char* up;
+	const char* down;
+	const char* mid = nullptr;   // a three-way toggle's centre position
+	bool side = false;           // labels beside the lever, not above and below
+};
 constexpr Toggle kToggles[] = {
 	{ kOsc1Quant, 318, 200, "SEMI", "FREE" },
 	{ kOsc2Quant, 318, 375, "SEMI", "FREE" },
 	{ kFilterModel, 658, 322, "ORIGINAL", "MODERN" },
 	{ kEs1Model, 984, 190, "ORIG", "MODERN" },
 	{ kEs2Model, 984, 365, "ORIG", "MODERN" },
-	{ kRingModel, 510, 380, "ORIG", "MODERN" },
+	{ kNoiseModel, 487, 212, "ORIG", "MODERN", nullptr, true },
+	{ kNoiseColour, 487, 258, "BLUE", "RED", "WHITE", true },
+	{ kRingModel, 487, 384, "ORIG", "MODERN", nullptr, true },
 };
 
 /** The ES lamps, between ATT and DECAY. */

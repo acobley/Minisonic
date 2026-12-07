@@ -108,6 +108,56 @@ inline double originalRing (double a, double b)
 	return c * std::tanh (kRingModulatorDrive * b);
 }
 
+/** NOISE ORIGINAL (Fig. 17; Andy, 7 Dec 2026, option (b)). C35 (0.01 uF)
+    into R140 || R139a (about 140k) is a ~110 Hz high-pass; IC17, a 741 at a
+    gain of 48, has about 21 kHz of bandwidth. The output's C38 into the
+    10k LEVEL pot (a 1.6 kHz cut) is left out at Andy's choice. */
+constexpr double kNoiseHpHz = 110.0;
+constexpr double kNoiseLpHz = 21000.0;
+/** NOISE COLOUR. BLUE: zeros at 10 Hz x 4^k, poles an octave above each,
+    so +3 dB/oct (within about 0.5 dB) from 10 Hz to 20 kHz. RED: one pole
+    at 40 Hz, -6 dB/oct above it. Each colour is scaled to the same RMS
+    (above 20 Hz) as its model's WHITE, which puts RED about level with
+    WHITE at 1 kHz. */
+constexpr double kBlueLowestZeroHz = 10.0;
+constexpr double kRedPoleHz = 40.0;
+constexpr double kColourMatchHpHz = 20.0;
+
+/** A bilinear first-order section (s + wz) / (s + wp), prewarped; wz = 0
+    is a high-pass, and a negative wz means a low-pass wp / (s + wp). Both
+    corners are kept under 0.45 x the sample rate. */
+template <typename Section>
+void designFirstOrder (Section& f, double zeroHz, double poleHz, double sampleRate)
+{
+	const double K = 2.0 * sampleRate;
+	auto warp = [&] (double hz) {
+		return K * std::tan (3.14159265358979323846 * std::min (hz, 0.45 * sampleRate) / sampleRate);
+	};
+	const double wp = warp (poleHz);
+	const double d = K + wp;
+	if (zeroHz < 0.0)
+	{
+		f.b0 = wp / d;
+		f.b1 = wp / d;
+	}
+	else
+	{
+		const double wz = (zeroHz > 0.0) ? warp (zeroHz) : 0.0;
+		f.b0 = (K + wz) / d;
+		f.b1 = (wz - K) / d;
+	}
+	f.a1 = (wp - K) / d;
+}
+
+/** One sample of uniform noise in [-1, 1) from an xorshift stream. */
+inline double xorshiftUniform (uint32_t& state)
+{
+	state ^= state << 13;
+	state ^= state >> 17;
+	state ^= state << 5;
+	return static_cast<double> (state) * (2.0 / 4294967296.0) - 1.0;
+}
+
 /** polyBLEP: the band-limiting correction at a waveform step. */
 inline double polyBlep (double t, double dt)
 {
@@ -189,13 +239,60 @@ void MinisonicDsp::setSampleRate (double sampleRate)
 	updateEsCoeffs (mEs[0]);
 	updateEsCoeffs (mEs[1]);
 	updatePortCoeff ();
+	updateNoiseCoeffs ();
+}
+
+//------------------------------------------------------------------------
+void MinisonicDsp::updateNoiseCoeffs ()
+{
+	const double sr = mSampleRate;
+	designFirstOrder (mNoiseHp, 0.0, kNoiseHpHz, sr);
+	designFirstOrder (mNoiseLp, -1.0, kNoiseLpHz, sr);
+	for (int k = 0; k < kBlueSections; ++k)
+	{
+		const double zero = kBlueLowestZeroHz * std::pow (4.0, k);
+		designFirstOrder (mBlue[k], zero, 2.0 * zero, sr);
+	}
+	designFirstOrder (mRed, -1.0, kRedPoleHz, sr);
+
+	// Level matching: each colour's power gain (its impulse response's
+	// energy, heard through a 20 Hz high-pass) against its model's WHITE.
+	const int n = static_cast<int> (sr);
+	for (int model = 0; model < 2; ++model)
+	{
+		double power[3] = { 0.0, 0.0, 0.0 };
+		for (int colour = 0; colour < 3; ++colour)
+		{
+			FirstOrder hp = mNoiseHp, lp = mNoiseLp, red = mRed, measure;
+			FirstOrder blue[kBlueSections];
+			for (int k = 0; k < kBlueSections; ++k)
+				blue[k] = mBlue[k];
+			designFirstOrder (measure, 0.0, kColourMatchHpHz, sr);
+			for (int i = 0; i < n; ++i)
+			{
+				double x = (i == 0) ? 1.0 : 0.0;
+				if (model == 1)
+					x = hp.process (lp.process (x));
+				if (colour == 1)
+					for (auto& b : blue)
+						x = b.process (x);
+				else if (colour == 2)
+					x = red.process (x);
+				x = measure.process (x);
+				power[colour] += x * x;
+			}
+		}
+		for (int colour = 0; colour < 3; ++colour)
+			mColourGain[model][colour] = (power[colour] > 0.0) ? std::sqrt (power[0] / power[colour]) : 1.0;
+	}
 }
 
 //------------------------------------------------------------------------
 void MinisonicDsp::reset ()
 {
 	for (Smoothed* s : { &mDriftAmount, &mTune, &mSpan, &mOscFreqOct[0], &mOscFreqOct[1], &mOscMod[0], &mOscMod[1],
-	                     &mOscSig[0], &mOscSig[1], &mSyncLev, &mNoiseLevel, &mRingLevel, &mRingModel,
+	                     &mOscSig[0], &mOscSig[1], &mSyncLev, &mNoiseLevel, &mNoiseModel, &mNoiseColour[0], &mNoiseColour[1], &mNoiseColour[2],
+	                     &mRingLevel, &mRingModel,
 	                     &mFilterFreqOct, &mFilterResp, &mFilterLevel, &mFilterModel, &mEnvPlus, &mEnvMinus,
 	                     &mEsLevel[0], &mEsLevel[1], &mEsModel[0], &mEsModel[1], &mPan[0], &mPan[1], &mOutGain })
 		s->snap ();
@@ -208,6 +305,11 @@ void MinisonicDsp::reset ()
 	mOsc[1].phase = 1.0 / 3.0;
 	mFilter = Filter ();
 	mLadder = Ladder ();
+	mNoiseHp.clear ();
+	mNoiseLp.clear ();
+	mRed.clear ();
+	for (auto& b : mBlue)
+		b.clear ();
 	for (Es& es : mEs)
 	{
 		es.env = es.ramp = es.eg = es.gain = 0.0;
@@ -278,6 +380,11 @@ void MinisonicDsp::setParam (ParamID id, double v)
 		case kOsc2Sig:      mOscSig[1].set (v); break;
 
 		case kNoiseLevel:   mNoiseLevel.set (v); break;
+		case kNoiseModel:   mNoiseModel.set (v >= 0.5 ? 1.0 : 0.0); break;
+		case kNoiseColour:
+			for (int k = 0; k < 3; ++k)
+				mNoiseColour[k].set (static_cast<int> (v + 0.5) == k ? 1.0 : 0.0);
+			break;
 		case kRingLevel:    mRingLevel.set (v); break;
 		case kRingModel:    mRingModel.set (v >= 0.5 ? 1.0 : 0.0); break;
 
@@ -575,11 +682,29 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 
 		//---- NOISE, EXT ------------------------------------------------
 		// xorshift32: white, uniform in -1..1.
-		mNoiseState ^= mNoiseState << 13;
-		mNoiseState ^= mNoiseState >> 17;
-		mNoiseState ^= mNoiseState << 5;
-		const double white = static_cast<double> (mNoiseState) * (2.0 / 4294967296.0) - 1.0;
-		mJack[kJackNoise] = white * mNoiseLevel.step (c);
+		{
+			// MODERN: uniform white, the stream it always was.
+			const double white = xorshiftUniform (mNoiseState);
+			// ORIGINAL: near-Gaussian (four uniforms: same RMS, peaks to
+			// 3.5 x RMS like diode noise), through the article's 110 Hz
+			// high-pass and the 741's roll-off. Both run; MODEL crossfades.
+			const double gauss = 0.5 * (xorshiftUniform (mGaussState) + xorshiftUniform (mGaussState)
+			                            + xorshiftUniform (mGaussState) + xorshiftUniform (mGaussState));
+			const double original = mNoiseHp.process (mNoiseLp.process (gauss));
+			const double mm = mNoiseModel.step (c);
+			const double src = white + (original - white) * mm;
+
+			// COLOUR, after the source, each level-matched to WHITE.
+			double blue = src;
+			for (auto& b : mBlue)
+				blue = b.process (blue);
+			const double red = mRed.process (src);
+			const double gBlue = mColourGain[0][1] + (mColourGain[1][1] - mColourGain[0][1]) * mm;
+			const double gRed = mColourGain[0][2] + (mColourGain[1][2] - mColourGain[0][2]) * mm;
+			const double wWhite = mNoiseColour[0].step (c), wBlue = mNoiseColour[1].step (c), wRed = mNoiseColour[2].step (c);
+			const double y = wWhite * src + wBlue * gBlue * blue + wRed * gRed * red;
+			mJack[kJackNoise] = y * mNoiseLevel.step (c);
+		}
 		// EXT IN: the plug-in's audio input (the "Ext In" side-chain bus),
 		// mixed to mono, at its own level - a 0 dBFS input is +-1, like
 		// every other audio jack. Not routed anywhere unless patched.

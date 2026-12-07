@@ -291,6 +291,16 @@ void Backdrop::draw (CDrawContext* context)
 	// ---- the toggles' labels: the "on" word by the up throw ---------
 	for (const auto& t : Layout::kToggles)
 	{
+		if (t.side)
+		{
+			// Beside the lever, level with each throw's tip.
+			const double lx = t.x + 10.0;
+			drawLettering (context, t.up, Text::kJack, Palette::kInk, lx, t.y - 11.0, Align::Left);
+			if (t.mid)
+				drawLettering (context, t.mid, Text::kJack, Palette::kInk, lx, t.y, Align::Left);
+			drawLettering (context, t.down, Text::kJack, t.mid ? Palette::kInk : Palette::kInkSoft, lx, t.y + 11.0, Align::Left);
+			continue;
+		}
 		drawLettering (context, t.up, Text::kJack, Palette::kInk, t.x, t.y - 20.0);
 		drawLettering (context, t.down, Text::kJack, Palette::kInkSoft, t.x, t.y + 20.0);
 	}
@@ -511,8 +521,9 @@ Button::Button (const CRect& size, IControlListener* listener, int32_t tag, cons
 //------------------------------------------------------------------------
 // Toggle
 //------------------------------------------------------------------------
-Toggle::Toggle (const CRect& size, IControlListener* listener, int32_t tag)
+Toggle::Toggle (const CRect& size, IControlListener* listener, int32_t tag, int positions)
 : CControl (size, listener, tag)
+, mPositions (positions)
 {
 	setWantsFocus (false);
 }
@@ -522,14 +533,24 @@ void Toggle::draw (CDrawContext* context)
 	context->setDrawMode (kAntiAliasing);
 	const CRect v = getViewSize ();
 	const CPoint c ((v.left + v.right) / 2.0, (v.top + v.bottom) / 2.0);
-	const bool up = getValueNormalized () >= 0.5;
+	// Two-way: up = 1. Three-way: 0 = centre, 0.5 = up, 1 = down.
+	const float n = getValueNormalized ();
+	const int throwDir = (mPositions == 3) ? (n < 0.25f ? 0 : (n < 0.75f ? -1 : 1)) : (n >= 0.5f ? -1 : 1);
 
 	// The bush: a hex-nut grey ring and a dark collar.
 	fillCircle (context, c, 6.5, CColor (150, 150, 152, 255));
 	fillCircle (context, c, 4.5, CColor (60, 60, 62, 255));
 
 	// The bat handle, thrown up or down, its tip a little wider.
-	const CPoint tip (c.x, c.y + (up ? -11.0 : 11.0));
+	// Centred, the handle points at the viewer: only its tip shows.
+	if (throwDir == 0)
+	{
+		fillCircle (context, c, 4.6, CColor (0, 0, 0, 160));
+		shadedDisc (context, c, 3.8, CColor (250, 250, 250, 255), CColor (150, 150, 155, 255));
+		setDirty (false);
+		return;
+	}
+	const CPoint tip (c.x, c.y + 11.0 * throwDir);
 	context->setLineStyle (CLineStyle (CLineStyle::kLineCapRound, CLineStyle::kLineJoinRound));
 	context->setFrameColor (CColor (0, 0, 0, 160));
 	context->setLineWidth (5.0);
@@ -546,7 +567,19 @@ void Toggle::onMouseDownEvent (MouseDownEvent& event)
 	if (!event.buttonState.isLeft ())
 		return;
 	beginEdit ();
-	setValueNormalized (getValueNormalized () >= 0.5f ? 0.f : 1.f);
+	if (mPositions == 3)
+	{
+		// A click above the bush throws it one step up, below one down:
+		// down (1) -> centre (0) -> up (0.5), and back.
+		const CRect v = getViewSize ();
+		const bool upward = event.mousePosition.y < (v.top + v.bottom) / 2.0;
+		const float now = getValueNormalized ();
+		const int pos = now < 0.25f ? 0 : (now < 0.75f ? 1 : -1);   // +1 up, 0 centre, -1 down
+		const int next = std::max (-1, std::min (1, pos + (upward ? 1 : -1)));
+		setValueNormalized (next == 1 ? 0.5f : (next == 0 ? 0.f : 1.f));
+	}
+	else
+		setValueNormalized (getValueNormalized () >= 0.5f ? 0.f : 1.f);
 	valueChanged ();
 	endEdit ();
 	invalid ();

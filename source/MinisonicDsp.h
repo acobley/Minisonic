@@ -215,6 +215,32 @@ private:
 	bool   mOscQuant[2] = { false, false };
 	uint32_t mNoiseState = 0x9E3779B9u;
 	Smoothed mNoiseLevel, mRingLevel, mRingModel;
+
+	/** A first-order section (bilinear, prewarped): the noise's shaping. */
+	struct FirstOrder
+	{
+		double b0 = 1.0, b1 = 0.0, a1 = 0.0, x1 = 0.0, y1 = 0.0;
+		double process (double x)
+		{
+			const double y = b0 * x + b1 * x1 - a1 * y1;
+			x1 = x;
+			y1 = y;
+			return y;
+		}
+		void clear () { x1 = y1 = 0.0; }
+	};
+	/** NOISE MODEL ORIGINAL (Fig. 17): Gaussian diode noise from its own
+	    random stream (so MODERN's stays as it was), the input cap's
+	    ~110 Hz high-pass and the 741's ~21 kHz roll-off. NOISE COLOUR:
+	    WHITE, BLUE (+3 dB/oct, six pole-zero pairs) or RED (-6 dB/oct, one
+	    pole at 40 Hz), after the source, each level-matched to its
+	    model's WHITE (mColourGain, worked out per sample rate). */
+	static constexpr int kBlueSections = 6;
+	uint32_t mGaussState = 0x6C8E9CF5u;
+	FirstOrder mNoiseHp, mNoiseLp, mBlue[kBlueSections], mRed;
+	Smoothed mNoiseModel, mNoiseColour[3];
+	double mColourGain[2][3] = { { 1.0, 1.0, 1.0 }, { 1.0, 1.0, 1.0 } };
+	void updateNoiseCoeffs ();
 	/** ORIGINAL: the article's diode ladder (Figs. 11-12), see
 	    MinisonicDsp.cpp. Runs alongside the state-variable filter all the
 	    time, so the FILTER MODEL switch crossfades without a click. */

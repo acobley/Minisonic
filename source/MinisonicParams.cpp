@@ -129,6 +129,10 @@ const ParamDef kParams[kNumParams] = {
 
 	// RING MODEL: MODERN or ORIGINAL (the SG3402's squared-off modulator).
 	{kRingModel,     "Ring Model",         "",    ParamType::Bool,  0.,     1.,      0.,      0.,      1.,     1},
+
+	// NOISE MODEL and COLOUR. MODERN and WHITE by default.
+	{kNoiseModel,    "Noise Model",        "",    ParamType::Bool,  0.,     1.,      0.,      0.,      1.,     1},
+	{kNoiseColour,   "Noise Colour",       "",    ParamType::Enum,  0.,     2.,      0.,      0.,      2.,     2},
 };
 
 //------------------------------------------------------------------------
@@ -231,8 +235,10 @@ const char* enumName (ParamID id, int position)
 		return (position >= 0 && position < kNumSourcePositions) ? jackName (sourceJackOfPosition (position)) : "";
 	if (id == kEs1Hold || id == kEs1Trig || id == kOsc1Quant || id == kOsc2Quant)
 		return position ? "On" : "Off";
-	if (id == kFilterModel || id == kEs1Model || id == kEs2Model || id == kRingModel)
+	if (id == kFilterModel || id == kEs1Model || id == kEs2Model || id == kRingModel || id == kNoiseModel)
 		return position ? "Original" : "Modern";
+	if (id == kNoiseColour)
+		return position == 1 ? "Blue" : (position == 2 ? "Red" : "White");
 	return "";
 }
 

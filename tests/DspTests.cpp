@@ -967,6 +967,112 @@ void testFilterModels ()
 }
 
 //------------------------------------------------------------------------
+/** NOISE MODEL and COLOUR: MODERN WHITE is the stream it always was;
+    ORIGINAL is Gaussian with the article's low cut; the colours tilt the
+    spectrum and keep the level. */
+void testNoiseModels ()
+{
+	std::printf ("\n-- the noise: MODERN / ORIGINAL, WHITE / BLUE / RED\n");
+	check (paramDef (kNoiseModel).defaultNormalized () == 0.0 && paramDef (kNoiseColour).defaultNormalized () == 0.0,
+	       "NOISE MODEL and COLOUR default to MODERN and WHITE (old projects unchanged)");
+	check (std::string (enumName (kNoiseColour, 1)) == "Blue" && std::string (enumName (kNoiseColour, 2)) == "Red",
+	       "NOISE COLOUR is named White / Blue / Red");
+
+	// MODERN WHITE: exactly the old xorshift stream.
+	{
+		MinisonicDsp dsp;
+		dsp.setSampleRate (kRate);
+		unplugAll (dsp);
+		setPlain (dsp, kNoiseLevel, 100.0);
+		dsp.reset ();
+		uint32_t state = 0x9E3779B9u;
+		float l = 0.f, r = 0.f;
+		bool same = true;
+		for (int i = 0; i < 1000; ++i)
+		{
+			dsp.render (&l, &r, 1, nullptr);
+			state ^= state << 13;
+			state ^= state >> 17;
+			state ^= state << 5;
+			const double want = static_cast<double> (state) * (2.0 / 4294967296.0) - 1.0;
+			same = same && std::fabs (dsp.jackValue (kJackNoise) - want) < 1e-12;
+		}
+		check (same, "MODERN WHITE is sample for sample the noise it was");
+	}
+
+	// Measures: overall RMS (through a 20 Hz high-pass), peak, and the
+	// power below ~40 Hz (two poles) and in a band low (LP 200 Hz) and high (HP 5 kHz).
+	struct Measure { double rms, peak, sub, low, high; };
+	auto measure = [] (int model, int colour) {
+		MinisonicDsp dsp;
+		dsp.setSampleRate (kRate);
+		unplugAll (dsp);
+		setPlain (dsp, kNoiseLevel, 100.0);
+		setPlain (dsp, kNoiseModel, model);
+		setPlain (dsp, kNoiseColour, colour);
+		dsp.reset ();
+		auto a = [] (double hz) { return std::exp (-2.0 * M_PI * hz / kRate); };
+		const double aHp20 = a (20.0), aSub = a (40.0), aLow = a (200.0), aHigh = a (5000.0);
+		double hpY = 0.0, hpX = 0.0, sub1 = 0.0, sub = 0.0, low = 0.0, highLp = 0.0;
+		Measure m { 0, 0, 0, 0, 0 };
+		float l = 0.f, r = 0.f;
+		const int n = static_cast<int> (4.0 * kRate), skip = static_cast<int> (0.5 * kRate);
+		for (int i = 0; i < n; ++i)
+		{
+			dsp.render (&l, &r, 1, nullptr);
+			const double x = dsp.jackValue (kJackNoise);
+			hpY = aHp20 * (hpY + x - hpX);
+			hpX = x;
+			sub1 = aSub * sub1 + (1.0 - aSub) * x;
+			sub = aSub * sub + (1.0 - aSub) * sub1;
+			low = aLow * low + (1.0 - aLow) * x;
+			highLp = aHigh * highLp + (1.0 - aHigh) * x;
+			if (i < skip)
+				continue;
+			m.rms += hpY * hpY;
+			m.peak = std::max (m.peak, std::fabs (x));
+			m.sub += sub * sub;
+			m.low += low * low;
+			m.high += (x - highLp) * (x - highLp);
+		}
+		m.rms = std::sqrt (m.rms / (n - skip));
+		return m;
+	};
+	auto dB = [] (double p) { return 10.0 * std::log10 (p); };
+
+	Measure w[2], b[2], rd[2];
+	for (int model = 0; model < 2; ++model)
+	{
+		w[model] = measure (model, 0);
+		b[model] = measure (model, 1);
+		rd[model] = measure (model, 2);
+		const char* name = model ? "ORIGINAL" : "MODERN  ";
+		std::printf ("      %s RMS  white %.3f  blue %.3f  red %.3f;  high/low tilt vs white: blue %+.1f dB, red %+.1f dB\n",
+		             name, w[model].rms, b[model].rms, rd[model].rms,
+		             dB (b[model].high / b[model].low) - dB (w[model].high / w[model].low),
+		             dB (rd[model].high / rd[model].low) - dB (w[model].high / w[model].low));
+	}
+	const double origVsModern = 20.0 * std::log10 (w[1].rms / w[0].rms);
+	const double subCut = dB (w[1].sub / w[0].sub);
+	std::printf ("      ORIGINAL vs MODERN: RMS %+.2f dB, below 40 Hz %+.1f dB, peak %.2f vs %.2f\n",
+	             origVsModern, subCut, w[1].peak, w[0].peak);
+	check (std::fabs (origVsModern) < 1.0, "ORIGINAL WHITE is as loud as MODERN (less only the 741's top roll-off)");
+	check (subCut < -6.0, "ORIGINAL: the input cap's ~110 Hz high-pass takes the lows down");
+	check (w[1].peak > 1.2 && w[1].peak <= 2.0, "ORIGINAL: Gaussian-like peaks past the uniform noise's 1.0, never past 2");
+	bool matched = true, tilted = true;
+	for (int model = 0; model < 2; ++model)
+	{
+		matched = matched && std::fabs (20.0 * std::log10 (b[model].rms / w[model].rms)) < 0.5
+		                  && std::fabs (20.0 * std::log10 (rd[model].rms / w[model].rms)) < 0.5;
+		const double blueTilt = dB (b[model].high / b[model].low) - dB (w[model].high / w[model].low);
+		const double redTilt = dB (rd[model].high / rd[model].low) - dB (w[model].high / w[model].low);
+		tilted = tilted && blueTilt > 8.0 && blueTilt < 20.0 && redTilt < -18.0;
+	}
+	check (matched, "BLUE and RED are level-matched to WHITE, in both models");
+	check (tilted, "BLUE tilts up (+3 dB/oct), RED down (-6 dB/oct)");
+}
+
+//------------------------------------------------------------------------
 /** RING MODEL: ORIGINAL is the SG3402 as Fig. 16 drives it - the
     modulator (B) squared off, the carrier (A) soft-clipping. */
 void testRingModels ()
@@ -1119,6 +1225,7 @@ int main ()
 	testFilterModels ();
 	testEsModels ();
 	testRingModels ();
+	testNoiseModels ();
 	testHeaderAndAbout ();
 	std::printf ("\n%s: %d failure(s)\n", gFailures ? "FAILED" : "ALL PASSED", gFailures);
 	return gFailures;

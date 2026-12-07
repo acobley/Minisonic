@@ -99,12 +99,16 @@ private:
 class Toggle : public VSTGUI::CControl
 {
 public:
-	Toggle (const VSTGUI::CRect& size, VSTGUI::IControlListener* listener, int32_t tag);
+	/** positions: 2 (up = 1) or 3 (centre = 0, up = 0.5, down = 1). */
+	Toggle (const VSTGUI::CRect& size, VSTGUI::IControlListener* listener, int32_t tag, int positions = 2);
 
 	void draw (VSTGUI::CDrawContext* context) override;
 	void onMouseDownEvent (VSTGUI::MouseDownEvent& event) override;
 
 	CLASS_METHODS (Toggle, CControl)
+
+private:
+	int mPositions = 2;
 };
 
 //------------------------------------------------------------------------

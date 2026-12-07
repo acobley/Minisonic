@@ -264,6 +264,14 @@ enum Param : ParamID
 	    default. */
 	kRingModel,
 
+	/** NOISE MODEL (Andy, 7 Dec 2026): 0 = MODERN, uniform white; 1 =
+	    ORIGINAL, Fig. 17's diode noise: Gaussian, a ~110 Hz high-pass and
+	    the 741's ~21 kHz roll-off. NOISE COLOUR: 0 = WHITE, 1 = BLUE
+	    (+3 dB/oct), 2 = RED (-6 dB/oct), after the source, level-matched.
+	    MODERN and WHITE by default: nothing made before changes. */
+	kNoiseModel,
+	kNoiseColour,
+
 	kNumParams,
 
 	/** Standard VST3 bypass. 1000, FAR PAST THE END OF THE TABLE: kParams
