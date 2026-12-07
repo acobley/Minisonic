@@ -214,7 +214,7 @@ private:
 	double mOscFreqHz[2] = { kCalibrationHz, kCalibrationHz / 2.0 };   // the dial, unquantised
 	bool   mOscQuant[2] = { false, false };
 	uint32_t mNoiseState = 0x9E3779B9u;
-	Smoothed mNoiseLevel, mRingLevel;
+	Smoothed mNoiseLevel, mRingLevel, mRingModel;
 	/** ORIGINAL: the article's diode ladder (Figs. 11-12), see
 	    MinisonicDsp.cpp. Runs alongside the state-variable filter all the
 	    time, so the FILTER MODEL switch crossfades without a click. */

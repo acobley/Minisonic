@@ -126,6 +126,9 @@ const ParamDef kParams[kNumParams] = {
 	// ES/VCA MODEL: MODERN or ORIGINAL, per module. MODERN by default.
 	{kEs1Model,      "ES1 Model",          "",    ParamType::Bool,  0.,     1.,      0.,      0.,      1.,     1},
 	{kEs2Model,      "ES2 Model",          "",    ParamType::Bool,  0.,     1.,      0.,      0.,      1.,     1},
+
+	// RING MODEL: MODERN or ORIGINAL (the SG3402's squared-off modulator).
+	{kRingModel,     "Ring Model",         "",    ParamType::Bool,  0.,     1.,      0.,      0.,      1.,     1},
 };
 
 //------------------------------------------------------------------------
@@ -228,7 +231,7 @@ const char* enumName (ParamID id, int position)
 		return (position >= 0 && position < kNumSourcePositions) ? jackName (sourceJackOfPosition (position)) : "";
 	if (id == kEs1Hold || id == kEs1Trig || id == kOsc1Quant || id == kOsc2Quant)
 		return position ? "On" : "Off";
-	if (id == kFilterModel || id == kEs1Model || id == kEs2Model)
+	if (id == kFilterModel || id == kEs1Model || id == kEs2Model || id == kRingModel)
 		return position ? "Original" : "Modern";
 	return "";
 }

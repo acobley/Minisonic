@@ -53,7 +53,7 @@ constexpr Box kBoxes[] = {
 	{ { 220, 120, 460, 235 }, "OSC.1", 360 },
 	{ { 220, 295, 460, 410 }, "OSC.2", 360 },
 	{ { 475, 140, 545, 245 }, "NOISE", 510 },
-	{ { 475, 260, 545, 365 }, "RING", 510 },
+	{ { 475, 260, 545, 410 }, "RING", 510 },
 	{ { 560, 140, 690, 365 }, "FILTER", 625 },
 	{ { 705, 140, 775, 365 }, "ENV.", 740 },
 	{ { 790, 120, 1010, 235 }, "ES/VCA.1", 900 },
@@ -79,7 +79,7 @@ constexpr Knob kKnobs[] = {
 	{ kOsc2Sig,     425, 363, 18, Cap::Green, "SIG" },
 
 	{ kNoiseLevel,  510, 202, 18, Cap::Yellow, "" },
-	{ kRingLevel,   510, 322, 18, Cap::Yellow, "" },
+	{ kRingLevel,   510, 312, 18, Cap::Yellow, "" },
 
 	{ kFilterFreq,  598, 202, 18, Cap::Black, "FREQ" },
 	{ kFilterResp,  598, 315, 18, Cap::Black, "RESP" },
@@ -111,7 +111,9 @@ constexpr double kCalRadius = 6;
     below. The SEMI toggles, one per oscillator under the A=440 button
     (FREQ snaps to semitones), and the FILTER's MODEL switch, beside RESP
     (up = ORIGINAL, the article's diode ladder; down = MODERN), and each
-    ES/VCA's MODEL switch to the right of LEV (up = ORIGINAL, Fig. 8). */
+    ES/VCA's MODEL switch to the right of LEV (up = ORIGINAL, Fig. 8), and
+    the RING's under its knob (up = ORIGINAL, Fig. 16; the box reaches
+    down to OSC.2's bottom to make room). */
 struct Toggle { ParamID tag; double x, y; const char* up; const char* down; };
 constexpr Toggle kToggles[] = {
 	{ kOsc1Quant, 318, 200, "SEMI", "FREE" },
@@ -119,6 +121,7 @@ constexpr Toggle kToggles[] = {
 	{ kFilterModel, 658, 322, "ORIGINAL", "MODERN" },
 	{ kEs1Model, 984, 190, "ORIG", "MODERN" },
 	{ kEs2Model, 984, 365, "ORIG", "MODERN" },
+	{ kRingModel, 510, 380, "ORIG", "MODERN" },
 };
 
 /** The ES lamps, between ATT and DECAY. */

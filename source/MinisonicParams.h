@@ -258,6 +258,12 @@ enum Param : ParamID
 	kEs1Model,
 	kEs2Model,
 
+	/** RING MODEL (Andy, 7 Dec 2026): 0 = MODERN, an ideal A x B; 1 =
+	    ORIGINAL, the SG3402 as Fig. 16 drives it: A the carrier (soft-clips
+	    above the article's level), B the modulator, squared off. MODERN by
+	    default. */
+	kRingModel,
+
 	kNumParams,
 
 	/** Standard VST3 bypass. 1000, FAR PAST THE END OF THE TABLE: kParams

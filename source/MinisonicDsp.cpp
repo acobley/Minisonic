@@ -79,6 +79,35 @@ inline double originalVcaGain (double ramp)
 	return (1.0 - std::exp (-kOriginalVcaCurve * ramp)) / (1.0 - std::exp (-kOriginalVcaCurve));
 }
 
+/** RING ORIGINAL (Fig. 16 and the SG3402 datasheet; Andy, 7 Dec 2026).
+    The SG3402 is a Gilbert-cell multiplier. A is the carrier (pin 7, VCO1
+    through R128/R131, 40-80 mV): its input pair is degenerated, so linear
+    at that level. B is the modulator (the control pins, VCO2 + EXT through
+    R129/R132, 200-500 mV): that pair is not degenerated and the datasheet
+    (Fig. 2) has its gain saturating by +-120 mV, about tanh (V / 70 mV).
+    So the modulator is overdriven several times and squared off:
+    out = carrier x tanh (5 x B), where a full-level saw (1.0) on B is
+    350 mV at the chip. The output follows A's level and barely B's. */
+constexpr double kRingModulatorDrive = 5.0;
+/** The carrier side's headroom. At the article's setting (VCO level at
+    three-quarters, A = 0.75 here) each output pin swings 1.5 V; the chip
+    gives about 1.8 V into the 741's 47k (datasheet Fig. 6), so a louder
+    carrier soft-clips, never past 4/3 of nominal (1.0 here). */
+constexpr double kRingCarrierKnee = 0.75;
+constexpr double kRingCarrierCeiling = 1.0;
+inline double originalRing (double a, double b)
+{
+	const double m = std::fabs (a);
+	double c = a;
+	if (m > kRingCarrierKnee)
+	{
+		constexpr double span = kRingCarrierCeiling - kRingCarrierKnee;
+		const double out = kRingCarrierKnee + span * std::tanh ((m - kRingCarrierKnee) / span);
+		c = (a < 0.0) ? -out : out;
+	}
+	return c * std::tanh (kRingModulatorDrive * b);
+}
+
 /** polyBLEP: the band-limiting correction at a waveform step. */
 inline double polyBlep (double t, double dt)
 {
@@ -166,7 +195,7 @@ void MinisonicDsp::setSampleRate (double sampleRate)
 void MinisonicDsp::reset ()
 {
 	for (Smoothed* s : { &mDriftAmount, &mTune, &mSpan, &mOscFreqOct[0], &mOscFreqOct[1], &mOscMod[0], &mOscMod[1],
-	                     &mOscSig[0], &mOscSig[1], &mSyncLev, &mNoiseLevel, &mRingLevel,
+	                     &mOscSig[0], &mOscSig[1], &mSyncLev, &mNoiseLevel, &mRingLevel, &mRingModel,
 	                     &mFilterFreqOct, &mFilterResp, &mFilterLevel, &mFilterModel, &mEnvPlus, &mEnvMinus,
 	                     &mEsLevel[0], &mEsLevel[1], &mEsModel[0], &mEsModel[1], &mPan[0], &mPan[1], &mOutGain })
 		s->snap ();
@@ -250,6 +279,7 @@ void MinisonicDsp::setParam (ParamID id, double v)
 
 		case kNoiseLevel:   mNoiseLevel.set (v); break;
 		case kRingLevel:    mRingLevel.set (v); break;
+		case kRingModel:    mRingModel.set (v >= 0.5 ? 1.0 : 0.0); break;
 
 		case kFilterFreq:   mFilterFreqOct.set (std::log2 (v)); break;
 		case kFilterResp:   mFilterResp.set (v); break;
@@ -675,7 +705,16 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 		}
 
 		//---- RING MODULATOR --------------------------------------------
-		mJack[kJackRingOut] = rail (readInput (kJackRingA) * readInput (kJackRingB) * mRingLevel.step (c));
+		{
+			// MODERN: an ideal A x B. ORIGINAL: the SG3402 as the article
+			// drives it (A = carrier, B = modulator, squared off). Both run;
+			// RING MODEL crossfades.
+			const double a = readInput (kJackRingA), b = readInput (kJackRingB);
+			const double modern = a * b;
+			const double mix = mRingModel.step (c);
+			const double y = modern + (originalRing (a, b) - modern) * mix;
+			mJack[kJackRingOut] = rail (y * mRingLevel.step (c));
+		}
 
 		//---- FILTER ----------------------------------------------------
 		// Two CV inputs, each at 1 V/oct and unattenuated: the attenuators

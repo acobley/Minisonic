@@ -967,6 +967,68 @@ void testFilterModels ()
 }
 
 //------------------------------------------------------------------------
+/** RING MODEL: ORIGINAL is the SG3402 as Fig. 16 drives it - the
+    modulator (B) squared off, the carrier (A) soft-clipping. */
+void testRingModels ()
+{
+	std::printf ("\n-- the ring modulator: MODERN and ORIGINAL\n");
+	check (paramDef (kRingModel).defaultNormalized () == 0.0, "RING MODEL defaults to MODERN (old projects unchanged)");
+
+	// A and B both from EXT IN, held at a DC level: the output is f (x, x).
+	auto ringOf = [] (int model, float x) {
+		MinisonicDsp dsp;
+		dsp.setSampleRate (kRate);
+		unplugAll (dsp);
+		dsp.setPatch (kJackRingA, kJackExtIn);
+		dsp.setPatch (kJackRingB, kJackExtIn);
+		setPlain (dsp, kRingModel, model);
+		setPlain (dsp, kRingLevel, 100.0);
+		dsp.reset ();
+		float l = 0.f, r = 0.f;
+		for (int i = 0; i < 64; ++i)
+			dsp.render (&l, &r, 1, &x);
+		return dsp.jackValue (kJackRingOut);
+	};
+	const double m05 = ringOf (0, 0.5f), o05 = ringOf (1, 0.5f);
+	const double o2 = ringOf (1, 2.0f), m2 = ringOf (0, 2.0f);
+	std::printf ("      A = B = 0.5: MODERN %.4f, ORIGINAL %.4f;  A = B = 2: MODERN %.3f, ORIGINAL %.4f\n", m05, o05, m2, o2);
+	check (std::fabs (m05 - 0.25) < 1e-9, "MODERN: exactly A x B");
+	check (std::fabs (o05 - 0.5 * std::tanh (2.5)) < 1e-6, "ORIGINAL: the modulator is squared off - carrier x tanh (5 B)");
+	check (o2 <= 1.0 && o2 > 0.99, "ORIGINAL: the carrier soft-clips, never past 4/3 of the article's level");
+
+	// A = a 1 kHz sine from EXT IN, B = OSC2's saw. ORIGINAL follows A's
+	// level and hardly B's; MODERN follows both.
+	auto rmsWithSig = [] (int model, double sig) {
+		MinisonicDsp dsp;
+		dsp.setSampleRate (kRate);
+		unplugAll (dsp);
+		dsp.setPatch (kJackRingA, kJackExtIn);
+		dsp.setPatch (kJackRingB, kJackOsc2Out1);
+		setPlain (dsp, kRingModel, model);
+		setPlain (dsp, kRingLevel, 100.0);
+		setPlain (dsp, kOsc2Freq, 110.0);
+		setPlain (dsp, kOsc2Sig, sig);
+		dsp.reset ();
+		float l = 0.f, r = 0.f;
+		double sumSq = 0.0;
+		const int n = static_cast<int> (kRate);
+		for (int i = 0; i < 2 * n; ++i)
+		{
+			const float x = static_cast<float> (0.5 * std::sin (2.0 * M_PI * 1000.0 * i / kRate));
+			dsp.render (&l, &r, 1, &x);
+			if (i >= n)
+				sumSq += dsp.jackValue (kJackRingOut) * dsp.jackValue (kJackRingOut);
+		}
+		return std::sqrt (sumSq / n);
+	};
+	const double oDrop = 20.0 * std::log10 (rmsWithSig (1, 100.0) / rmsWithSig (1, 50.0));
+	const double mDrop = 20.0 * std::log10 (rmsWithSig (0, 100.0) / rmsWithSig (0, 50.0));
+	std::printf ("      OSC2 SIG 100 %% vs 50 %%: MODERN %+.1f dB, ORIGINAL %+.1f dB\n", mDrop, oDrop);
+	check (std::fabs (mDrop - 6.02) < 0.3, "MODERN: the output follows B's level");
+	check (oDrop < 1.5, "ORIGINAL: the output hardly follows B's level (the chip's control port is saturated)");
+}
+
+//------------------------------------------------------------------------
 /** ES/VCA MODEL: ORIGINAL is straight ramps (EG OUT), the VCA's curved
     law, and nothing faster than 15 ms. */
 void testEsModels ()
@@ -1056,6 +1118,7 @@ int main ()
 	testRobustness ();
 	testFilterModels ();
 	testEsModels ();
+	testRingModels ();
 	testHeaderAndAbout ();
 	std::printf ("\n%s: %d failure(s)\n", gFailures ? "FAILED" : "ALL PASSED", gFailures);
 	return gFailures;
