@@ -88,12 +88,12 @@ constexpr Knob kKnobs[] = {
 	{ kEnvPlus,     740, 202, 18, Cap::Black, "+E LEV" },
 	{ kEnvMinus,    740, 315, 18, Cap::Yellow, "-E LEV" },
 
-	{ kEs1Attack,   830, 188, 18, Cap::Red,   "ATT." },
-	{ kEs1Decay,    902, 188, 18, Cap::Red,   "DECAY" },
-	{ kEs1Level,    970, 188, 18, Cap::Red,   "LEV." },
-	{ kEs2Attack,   830, 363, 18, Cap::Green, "ATT." },
-	{ kEs2Decay,    902, 363, 18, Cap::Green, "DECAY" },
-	{ kEs2Level,    970, 363, 18, Cap::Green, "LEV." },
+	{ kEs1Attack,   822, 188, 18, Cap::Red,   "ATT." },
+	{ kEs1Decay,    882, 188, 18, Cap::Red,   "DECAY" },
+	{ kEs1Level,    942, 188, 18, Cap::Red,   "LEV." },
+	{ kEs2Attack,   822, 363, 18, Cap::Green, "ATT." },
+	{ kEs2Decay,    882, 363, 18, Cap::Green, "DECAY" },
+	{ kEs2Level,    942, 363, 18, Cap::Green, "LEV." },
 
 	{ kPan1,        1057, 188, 18, Cap::Red,   "" },
 	{ kPan2,        1057, 363, 18, Cap::Green, "" },
@@ -110,17 +110,20 @@ constexpr double kCalRadius = 6;
 /** The bat-handle toggles: lever up = on (1), with a label above and
     below. The SEMI toggles, one per oscillator under the A=440 button
     (FREQ snaps to semitones), and the FILTER's MODEL switch, beside RESP
-    (up = ORIGINAL, the article's diode ladder; down = MODERN). */
+    (up = ORIGINAL, the article's diode ladder; down = MODERN), and each
+    ES/VCA's MODEL switch to the right of LEV (up = ORIGINAL, Fig. 8). */
 struct Toggle { ParamID tag; double x, y; const char* up; const char* down; };
 constexpr Toggle kToggles[] = {
 	{ kOsc1Quant, 318, 200, "SEMI", "FREE" },
 	{ kOsc2Quant, 318, 375, "SEMI", "FREE" },
 	{ kFilterModel, 658, 322, "ORIGINAL", "MODERN" },
+	{ kEs1Model, 984, 190, "ORIG", "MODERN" },
+	{ kEs2Model, 984, 365, "ORIG", "MODERN" },
 };
 
 /** The ES lamps, between ATT and DECAY. */
 struct Lamp { double x, y; int es; };
-constexpr Lamp kLamps[] = { { 866, 158, 0 }, { 866, 333, 1 } };
+constexpr Lamp kLamps[] = { { 852, 158, 0 }, { 852, 333, 1 } };
 
 //------------------------------------------------------------------------
 // THE PATCH PANEL

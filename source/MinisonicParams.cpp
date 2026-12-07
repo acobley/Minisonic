@@ -122,6 +122,10 @@ const ParamDef kParams[kNumParams] = {
 	// FILTER MODEL: MODERN (the state-variable filter) or ORIGINAL (the
 	// diode ladder). MODERN by default: nothing made before changes.
 	{kFilterModel,   "Filter Model",       "",    ParamType::Bool,  0.,     1.,      0.,      0.,      1.,     1},
+
+	// ES/VCA MODEL: MODERN or ORIGINAL, per module. MODERN by default.
+	{kEs1Model,      "ES1 Model",          "",    ParamType::Bool,  0.,     1.,      0.,      0.,      1.,     1},
+	{kEs2Model,      "ES2 Model",          "",    ParamType::Bool,  0.,     1.,      0.,      0.,      1.,     1},
 };
 
 //------------------------------------------------------------------------
@@ -224,7 +228,7 @@ const char* enumName (ParamID id, int position)
 		return (position >= 0 && position < kNumSourcePositions) ? jackName (sourceJackOfPosition (position)) : "";
 	if (id == kEs1Hold || id == kEs1Trig || id == kOsc1Quant || id == kOsc2Quant)
 		return position ? "On" : "Off";
-	if (id == kFilterModel)
+	if (id == kFilterModel || id == kEs1Model || id == kEs2Model)
 		return position ? "Original" : "Modern";
 	return "";
 }

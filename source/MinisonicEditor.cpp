@@ -338,6 +338,11 @@ void MinisonicEditor::showReadout (ParamID tag)
 		std::snprintf (line, sizeof (line), "%s FREQ  %.2f HZ  %s  (SEMI)", tag == kOsc1Freq ? "OSC1" : "OSC2", hz, note);
 		text = line;
 	}
+	// An ES/VCA on ORIGINAL goes no faster than the hardware did.
+	const bool esTime = (tag == kEs1Attack || tag == kEs1Decay || tag == kEs2Attack || tag == kEs2Decay);
+	const ParamID esModel = (tag == kEs1Attack || tag == kEs1Decay) ? kEs1Model : kEs2Model;
+	if (esTime && normalizedOf (esModel) >= 0.5 && paramDef (tag).toPlain (normalizedOf (tag)) < 15.0)
+		text += "  (ORIGINAL 15 MS)";
 	mReadout->setText (text);
 }
 

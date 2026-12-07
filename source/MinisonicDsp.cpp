@@ -62,6 +62,23 @@ constexpr double kSyncStep = 0.05;
     the article gives none - so it is drawn as one sample of the same area. */
 constexpr double kSpikeSeconds = 2.0e-6;
 
+/** ES/VCA ORIGINAL (Fig. 8; Andy, 7 Dec 2026). IC11 is a linear
+    integrator on a 10 uF capacitor, charged and discharged through the
+    ATTACK and DECAY pots (each with 1k in series): straight-line ramps,
+    and - from those values - about 10-20 ms at the fastest (an estimate
+    from the parts list; the article gives no times). */
+constexpr double kOriginalEsMinSeconds = 0.015;
+/** TR7 turns the straight ramp into the MFC6040's control current and,
+    the article says, "the linear envelope of IC11 is converted into a
+    negative exponential characteristic": the gain rises fast and levels
+    off, so an attack swells then plateaus and a decay holds its level and
+    then drops away. The article gives no figure; this curve is by ear. */
+constexpr double kOriginalVcaCurve = 3.0;
+inline double originalVcaGain (double ramp)
+{
+	return (1.0 - std::exp (-kOriginalVcaCurve * ramp)) / (1.0 - std::exp (-kOriginalVcaCurve));
+}
+
 /** polyBLEP: the band-limiting correction at a waveform step. */
 inline double polyBlep (double t, double dt)
 {
@@ -151,7 +168,7 @@ void MinisonicDsp::reset ()
 	for (Smoothed* s : { &mDriftAmount, &mTune, &mSpan, &mOscFreqOct[0], &mOscFreqOct[1], &mOscMod[0], &mOscMod[1],
 	                     &mOscSig[0], &mOscSig[1], &mSyncLev, &mNoiseLevel, &mRingLevel,
 	                     &mFilterFreqOct, &mFilterResp, &mFilterLevel, &mFilterModel, &mEnvPlus, &mEnvMinus,
-	                     &mEsLevel[0], &mEsLevel[1], &mPan[0], &mPan[1], &mOutGain })
+	                     &mEsLevel[0], &mEsLevel[1], &mEsModel[0], &mEsModel[1], &mPan[0], &mPan[1], &mOutGain })
 		s->snap ();
 
 	// The two oscillators start a third of a cycle apart, so a patch with
@@ -164,7 +181,7 @@ void MinisonicDsp::reset ()
 	mLadder = Ladder ();
 	for (Es& es : mEs)
 	{
-		es.env = 0.0;
+		es.env = es.ramp = es.eg = es.gain = 0.0;
 		es.gate = GateReader ();
 	}
 	std::fill (std::begin (mJack), std::end (mJack), 0.0);
@@ -181,6 +198,10 @@ void MinisonicDsp::updateEsCoeffs (Es& es)
 	// Decay: the dial is the time to fall 60 dB.
 	const double decayTau = es.decaySec / std::log (1000.0);
 	es.decayCoeff = std::exp (-1.0 / (std::max (decayTau, 1.0e-5) * mSampleRate));
+	// ORIGINAL: the knob is the time of the whole ramp, up or down, but
+	// no faster than the hardware could go.
+	es.rampUp   = 1.0 / (std::max (es.attackSec, kOriginalEsMinSeconds) * mSampleRate);
+	es.rampDown = 1.0 / (std::max (es.decaySec,  kOriginalEsMinSeconds) * mSampleRate);
 }
 
 void MinisonicDsp::updatePortCoeff ()
@@ -234,6 +255,8 @@ void MinisonicDsp::setParam (ParamID id, double v)
 		case kFilterResp:   mFilterResp.set (v); break;
 		case kFilterLevel:  mFilterLevel.set (v); break;
 		case kFilterModel:  mFilterModel.set (v >= 0.5 ? 1.0 : 0.0); break;
+		case kEs1Model:     mEsModel[0].set (v >= 0.5 ? 1.0 : 0.0); break;
+		case kEs2Model:     mEsModel[1].set (v >= 0.5 ? 1.0 : 0.0); break;
 
 		case kEnvPlus:      mEnvPlus.set (v); break;
 		case kEnvMinus:     mEnvMinus.set (v); break;
@@ -551,12 +574,19 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 				if (es.env < 1.0e-7)
 					es.env = 0.0;
 			}
+
+			// ORIGINAL: the integrator's straight ramps. Both run all the
+			// time, so the MODEL switch crossfades without a jump.
+			es.ramp = high ? std::min (1.0, es.ramp + es.rampUp) : std::max (0.0, es.ramp - es.rampDown);
+			const double mix = mEsModel[e].step (c);
+			es.eg   = es.env + (es.ramp - es.env) * mix;
+			es.gain = es.env + (originalVcaGain (es.ramp) - es.env) * mix;
 		}
 
 		// EG OUT: each envelope on its own jack, 0..1. The envelope also
 		// drives its own VCA inside - the one internal connection left.
-		mJack[kJackEs1EgOut] = mEs[0].env;
-		mJack[kJackEs2EgOut] = mEs[1].env;
+		mJack[kJackEs1EgOut] = mEs[0].eg;
+		mJack[kJackEs2EgOut] = mEs[1].eg;
 
 		//---- ENV: +E and -E --------------------------------------------
 		// No internal routing: ENV shapes whatever is patched into its two
@@ -665,8 +695,8 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 		}
 
 		//---- ENVELOPE SHAPERS: the VCA half ----------------------------
-		mJack[kJackEs1Out] = rail (readInput (kJackEs1In) * mEs[0].env * mEsLevel[0].step (c));
-		mJack[kJackEs2Out] = rail (readInput (kJackEs2In) * mEs[1].env * mEsLevel[1].step (c));
+		mJack[kJackEs1Out] = rail (readInput (kJackEs1In) * mEs[0].gain * mEsLevel[0].step (c));
+		mJack[kJackEs2Out] = rail (readInput (kJackEs2In) * mEs[1].gain * mEsLevel[1].step (c));
 
 		//---- PANNERS and LEVEL -----------------------------------------
 		double l = 0.0, r = 0.0;

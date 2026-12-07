@@ -966,6 +966,76 @@ void testFilterModels ()
 	}
 }
 
+//------------------------------------------------------------------------
+/** ES/VCA MODEL: ORIGINAL is straight ramps (EG OUT), the VCA's curved
+    law, and nothing faster than 15 ms. */
+void testEsModels ()
+{
+	std::printf ("\n-- the ES/VCA: MODERN and ORIGINAL\n");
+	check (paramDef (kEs1Model).defaultNormalized () == 0.0 && paramDef (kEs2Model).defaultNormalized () == 0.0,
+	       "ES/VCA MODEL defaults to MODERN (old projects unchanged)");
+
+	MinisonicDsp dsp;
+	dsp.setSampleRate (kRate);
+	unplugAll (dsp);
+	dsp.setPatch (kJackEs1In, kJackExtIn);
+	setPlain (dsp, kEs1Model, 1);
+	setPlain (dsp, kEs1Attack, 100.0);
+	setPlain (dsp, kEs1Decay, 200.0);
+	setPlain (dsp, kEs1Level, 100.0);
+	dsp.reset ();
+
+	const float dc = 0.5f;
+	float l = 0.f, r = 0.f;
+	auto run = [&] (double seconds) {
+		for (int i = 0; i < static_cast<int> (seconds * kRate); ++i)
+			dsp.render (&l, &r, 1, &dc);
+	};
+	setPlain (dsp, kEs1Hold, 1);
+	run (0.050);
+	const double half = dsp.jackValue (kJackEs1EgOut);
+	const double halfGain = dsp.jackValue (kJackEs1Out) / dc;
+	run (0.051);
+	const double full = dsp.jackValue (kJackEs1EgOut);
+	std::printf ("      ORIGINAL attack 100 ms: EG OUT %.3f at 50 ms (VCA gain %.3f), %.3f at 101 ms\n", half, halfGain, full);
+	check (std::fabs (half - 0.5) < 0.01 && full == 1.0, "ORIGINAL: the attack is a straight ramp, full at ATT");
+	check (std::fabs (halfGain - 0.8176) < 0.01, "ORIGINAL: the VCA's curve - half the ramp is 82 % of the gain");
+
+	setPlain (dsp, kEs1Hold, 0);
+	run (0.100);
+	const double down = dsp.jackValue (kJackEs1EgOut);
+	run (0.101);
+	const double gone = dsp.jackValue (kJackEs1EgOut);
+	std::printf ("      ORIGINAL decay 200 ms: EG OUT %.3f at 100 ms, %.3f at 201 ms\n", down, gone);
+	check (std::fabs (down - 0.5) < 0.01 && gone == 0.0 && dsp.jackValue (kJackEs1Out) == 0.0,
+	       "ORIGINAL: the decay is a straight ramp, silent at DECAY");
+
+	// Nothing faster than the hardware: ATT 1 ms takes 15 ms.
+	setPlain (dsp, kEs1Attack, 1.0);
+	dsp.reset ();
+	setPlain (dsp, kEs1Hold, 1);
+	int samples = 0;
+	while (dsp.jackValue (kJackEs1EgOut) < 1.0 && samples < kRate)
+	{
+		dsp.render (&l, &r, 1, &dc);
+		++samples;
+	}
+	std::printf ("      ORIGINAL with ATT at 1 ms: full after %.1f ms\n", 1000.0 * samples / kRate);
+	check (std::fabs (1000.0 * samples / kRate - 15.0) < 0.5, "ORIGINAL: 15 ms at the fastest");
+
+	// MODERN is what it was: ATT 1 ms is 1 ms.
+	setPlain (dsp, kEs1Model, 0);
+	dsp.reset ();
+	samples = 0;
+	while (dsp.jackValue (kJackEs1EgOut) < 1.0 && samples < kRate)
+	{
+		dsp.render (&l, &r, 1, &dc);
+		++samples;
+	}
+	check (1000.0 * samples / kRate < 1.5, "MODERN: ATT 1 ms still 1 ms");
+	setPlain (dsp, kEs1Hold, 0);
+}
+
 } // anonymous namespace
 
 //------------------------------------------------------------------------
@@ -985,6 +1055,7 @@ int main ()
 	testEnvelopes ();
 	testRobustness ();
 	testFilterModels ();
+	testEsModels ();
 	testHeaderAndAbout ();
 	std::printf ("\n%s: %d failure(s)\n", gFailures ? "FAILED" : "ALL PASSED", gFailures);
 	return gFailures;

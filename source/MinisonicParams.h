@@ -251,6 +251,13 @@ enum Param : ParamID
 	    presets made before it sound as they did. */
 	kFilterModel,
 
+	/** ES/VCA MODEL (Andy, 7 Dec 2026), one per module: 0 = MODERN, the
+	    plug-in's RC attack, exponential decay and linear VCA; 1 = ORIGINAL,
+	    the article's (Fig. 8): straight-line ramps from the integrator,
+	    the VCA's curved law, 15 ms at the fastest. MODERN by default. */
+	kEs1Model,
+	kEs2Model,
+
 	kNumParams,
 
 	/** Standard VST3 bypass. 1000, FAR PAST THE END OF THE TABLE: kParams

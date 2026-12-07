@@ -99,7 +99,7 @@ public:
 	void render (float* left, float* right, int numSamples, const float* ext = nullptr);
 
 	/** ES1 / ES2's envelope right now, 0..1 - for the lamps. */
-	double envelope (int es) const { return (es == 0) ? mEs[0].env : mEs[1].env; }
+	double envelope (int es) const { return (es == 0) ? mEs[0].eg : mEs[1].eg; }
 
 	/** A jack's value after the last sample rendered. For the tests: an
 	    input jack reads what is patched into it. */
@@ -154,6 +154,17 @@ private:
 		double attackSec = 0.004;
 		double decaySec  = 0.45;
 		GateReader gate;
+
+		// ORIGINAL (Fig. 8): IC11 integrates at a constant rate, so the
+		// envelope is straight ramps - per-sample steps up and down.
+		double ramp = 0.0;
+		double rampUp = 0.0;
+		double rampDown = 0.0;
+
+		// What the module puts out, MODERN and ORIGINAL crossfaded by its
+		// MODEL switch: EG OUT (and the lamp), and the VCA's gain.
+		double eg = 0.0;
+		double gain = 0.0;
 	};
 
 	struct Filter
@@ -220,6 +231,7 @@ private:
 	Smoothed mEnvPlus, mEnvMinus;
 	Es mEs[2];
 	Smoothed mEsLevel[2];
+	Smoothed mEsModel[2];
 	bool mHold = false;
 	bool mTrigButton = false;
 	Smoothed mPan[2];
