@@ -264,7 +264,8 @@ void MinisonicController::showPreset (int index)
 	if (!factoryPresetValues (index, values))
 		return;
 	for (int i = 0; i < kParamCount; ++i)
-		setParamNormalized (static_cast<ParamID> (i), values[i]);
+		if (!isGlobalSetting (static_cast<ParamID> (i)))
+			setParamNormalized (static_cast<ParamID> (i), values[i]);
 	if (componentHandler != nullptr)
 		componentHandler->restartComponent (kParamValuesChanged);
 }

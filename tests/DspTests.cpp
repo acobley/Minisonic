@@ -967,6 +967,116 @@ void testFilterModels ()
 }
 
 //------------------------------------------------------------------------
+/** QUALITY: LOW is the engine as it was; HIGH runs it 4x oversampled
+    between half-band filters, with band-limited sync. Same levels, same
+    notes; a factory preset leaves it alone. */
+void testQuality ()
+{
+	std::printf ("\n-- QUALITY: LOW and HIGH\n");
+	check (paramDef (kQuality).defaultNormalized () == 0.0, "QUALITY defaults to LOW (old projects unchanged)");
+	check (isGlobalSetting (kQuality) && !isGlobalSetting (kFilterModel) && !isGlobalSetting (kNoiseColour),
+	       "QUALITY is a plug-in setting: a factory preset leaves it as it is");
+
+	// EXT IN straight to the output, in HIGH: up and down again, flat.
+	auto throughRms = [] (double hz) {
+		MinisonicDsp dsp;
+		dsp.setSampleRate (kRate);
+		unplugAll (dsp);
+		dsp.setPatch (kJackPan1, kJackExtIn);
+		setPlain (dsp, kPan1, -100.0);
+		setPlain (dsp, kOutputLevel, 0.0);
+		setPlain (dsp, kQuality, 1);
+		dsp.reset ();
+		float l = 0.f, r = 0.f;
+		double sumSq = 0.0;
+		const int n = static_cast<int> (kRate);
+		for (int i = 0; i < 2 * n; ++i)
+		{
+			const float x = static_cast<float> (0.5 * std::sin (2.0 * M_PI * hz * i / kRate));
+			dsp.render (&l, &r, 1, &x);
+			if (i >= n)
+				sumSq += static_cast<double> (l) * l;
+		}
+		return 20.0 * std::log10 (std::sqrt (sumSq / n) / (0.5 / std::sqrt (2.0)));
+	};
+	const double at1k = throughRms (1000.0), at15k = throughRms (15000.0), at19k = throughRms (19000.0);
+	std::printf ("      HIGH, EXT IN to the output: 1 kHz %+.3f dB, 15 kHz %+.3f dB, 19 kHz %+.3f dB\n", at1k, at15k, at19k);
+	check (std::fabs (at1k) < 0.05 && std::fabs (at15k) < 0.05 && std::fabs (at19k) < 0.2,
+	       "HIGH: the half-band filters are flat to 19 kHz");
+
+	// Hard sync in HIGH still locks to OSC1.
+	{
+		MinisonicDsp dsp;
+		dsp.setSampleRate (kRate);
+		unplugAll (dsp);
+		setPlain (dsp, kOsc1Freq, 443.3);
+		setPlain (dsp, kOsc2Freq, 1517.7);
+		setPlain (dsp, kOsc2SyncLev, 100.0);
+		setPlain (dsp, kOsc2Sig, 100.0);
+		setPlain (dsp, kQuality, 1);
+		dsp.setPatch (kJackOsc2Sync, kJackOsc1Out1);
+		dsp.reset ();
+		float l, r;
+		for (int i = 0; i < 4800; ++i)
+			dsp.render (&l, &r, 1);
+		// 3.42 of OSC2's ramps per OSC1 cycle: three cross zero rising,
+		// the cut-short fourth does not. (LOW also shows a fourth: the
+		// reset sample lands mid-way, at 0 - one of the glitches HIGH's
+		// band-limited sync removes.)
+		const double hz = measureHz (dsp, kJackOsc2Out1, 1.0);
+		std::printf ("      HIGH, hard sync 1518 Hz to 443 Hz: %.1f rising zero crossings a second (3 per 443 Hz cycle)\n", hz);
+		check (std::fabs (hz - 3.0 * 443.3) < 3.0, "HIGH: hard sync locks OSC2 to OSC1, three ramps and a cut-short one per cycle");
+	}
+
+	// Every factory preset in HIGH: the same level as in LOW, finite, and
+	// switching back and forth while it plays is safe.
+	bool same = true, fin = true;
+	double worst = 0.0;
+	for (int p = 0; p < factoryPresetCount (); ++p)
+	{
+		double values[kNumParams];
+		factoryPresetValues (p, values);
+		double peak[2] = { 0.0, 0.0 }, sumSq[2] = { 0.0, 0.0 };
+		for (int q = 0; q < 2; ++q)
+		{
+			MinisonicDsp dsp;
+			dsp.setSampleRate (kRate);
+			for (int i = 0; i < kParamCount; ++i)
+				dsp.setParam (static_cast<ParamID> (i), kParams[i].toInternal (values[i]));
+			setPlain (dsp, kQuality, q);
+			dsp.reset ();
+			dsp.noteOn (69);
+			renderProbe (dsp, static_cast<int> (2.0 * kRate), [&] (float l, float r) {
+				fin = fin && std::isfinite (l) && std::isfinite (r);
+				peak[q] = std::max ({ peak[q], (double) std::fabs (l), (double) std::fabs (r) });
+				sumSq[q] += 0.5 * ((double) l * l + (double) r * r);
+			});
+			if (q == 1)
+			{
+				// Flip LOW / HIGH every 10 ms for half a second.
+				for (int k = 0; k < 50; ++k)
+				{
+					setPlain (dsp, kQuality, k & 1 ? 1 : 0);
+					renderProbe (dsp, 480, [&] (float l, float r) {
+						fin = fin && std::isfinite (l) && std::isfinite (r) && std::fabs (l) < 4.0 && std::fabs (r) < 4.0;
+					});
+				}
+			}
+		}
+		// Loudness is the RMS: band-limited noise has higher sample peaks
+		// than LOW's raw uniform noise at the same level.
+		const double rms0 = std::sqrt (sumSq[0] / (2.0 * kRate)), rms1 = std::sqrt (sumSq[1] / (2.0 * kRate));
+		const double diff = dbfs (rms1) - dbfs (rms0);
+		worst = std::max (worst, std::fabs (diff));
+		std::printf ("      %-14s RMS LOW %6.2f  HIGH %6.2f dBFS (%+.2f);  peak LOW %6.2f  HIGH %6.2f dBFS\n", factoryPresetName (p),
+		             dbfs (rms0), dbfs (rms1), diff, dbfs (peak[0]), dbfs (peak[1]));
+		same = same && std::fabs (diff) < 1.0;
+	}
+	check (same, "HIGH: every preset within 1 dB (RMS) of its LOW level");
+	check (fin, "HIGH: finite, and switching QUALITY while playing is safe");
+}
+
+//------------------------------------------------------------------------
 /** NOISE MODEL and COLOUR: MODERN WHITE is the stream it always was;
     ORIGINAL is Gaussian with the article's low cut; the colours tilt the
     spectrum and keep the level. */
@@ -1226,6 +1336,7 @@ int main ()
 	testEsModels ();
 	testRingModels ();
 	testNoiseModels ();
+	testQuality ();
 	testHeaderAndAbout ();
 	std::printf ("\n%s: %d failure(s)\n", gFailures ? "FAILED" : "ALL PASSED", gFailures);
 	return gFailures;

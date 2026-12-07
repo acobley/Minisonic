@@ -182,7 +182,8 @@ void MinisonicProcessor::applyPreset (int index)
 		return;
 	mProgram = index;
 	for (int i = 0; i < kParamCount; ++i)
-		applyParam (static_cast<ParamID> (i), values[i]);
+		if (!isGlobalSetting (static_cast<ParamID> (i)))
+			applyParam (static_cast<ParamID> (i), values[i]);
 	mDsp.reset ();
 }
 

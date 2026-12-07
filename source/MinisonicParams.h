@@ -272,6 +272,12 @@ enum Param : ParamID
 	kNoiseModel,
 	kNoiseColour,
 
+	/** QUALITY (Andy, 7 Dec 2026): 0 = LOW, the engine at the host's rate
+	    (light on CPU, for trying things out); 1 = HIGH, 4x oversampled with
+	    band-limited sync (for final mixes). LOW by default: nothing made
+	    before changes. */
+	kQuality,
+
 	kNumParams,
 
 	/** Standard VST3 bypass. 1000, FAR PAST THE END OF THE TABLE: kParams
@@ -395,6 +401,10 @@ struct ParamDef
 extern const ParamDef kParams[kNumParams];
 
 inline bool isTableParam (ParamID id) { return id < static_cast<ParamID> (kNumParams); }
+
+/** A setting of the plug-in, not of the patch: a factory preset leaves it
+    as it is (QUALITY: choosing a sound does not change the CPU it costs). */
+inline bool isGlobalSetting (ParamID id) { return id == kQuality; }
 
 /** THE ONLY PLACE kParams IS INDEXED. Anything outside the table gets
     entry 0 rather than a read off the end. */

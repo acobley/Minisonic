@@ -133,6 +133,9 @@ const ParamDef kParams[kNumParams] = {
 	// NOISE MODEL and COLOUR. MODERN and WHITE by default.
 	{kNoiseModel,    "Noise Model",        "",    ParamType::Bool,  0.,     1.,      0.,      0.,      1.,     1},
 	{kNoiseColour,   "Noise Colour",       "",    ParamType::Enum,  0.,     2.,      0.,      0.,      2.,     2},
+
+	// QUALITY: LOW (as it was) or HIGH (4x oversampled). LOW by default.
+	{kQuality,       "Quality",            "",    ParamType::Bool,  0.,     1.,      0.,      0.,      1.,     1},
 };
 
 //------------------------------------------------------------------------
@@ -237,6 +240,8 @@ const char* enumName (ParamID id, int position)
 		return position ? "On" : "Off";
 	if (id == kFilterModel || id == kEs1Model || id == kEs2Model || id == kRingModel || id == kNoiseModel)
 		return position ? "Original" : "Modern";
+	if (id == kQuality)
+		return position ? "High" : "Low";
 	if (id == kNoiseColour)
 		return position == 1 ? "Blue" : (position == 2 ? "Red" : "White");
 	return "";

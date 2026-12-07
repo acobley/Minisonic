@@ -61,6 +61,7 @@ constexpr Box kBoxes[] = {
 	{ { 1025, 120, 1090, 235 }, "PAN.1", 1057 },
 	{ { 1025, 295, 1090, 410 }, "PAN.2", 1057 },
 	{ { 1105, 200, 1180, 310 }, "LEVEL", 1142 },
+	{ { 1105, 330, 1180, 410 }, "QUALITY", 1142 },
 	{ { 810, 249, 990, 283 }, "ES.1 MANUAL", 900 },
 };
 
@@ -116,7 +117,8 @@ constexpr double kCalRadius = 6;
     under its knob: MODEL (up = ORIGINAL, Fig. 17) and a three-way COLOUR
     (up BLUE, centre WHITE, down RED). The NOISE and RING boxes run from
     OSC.1's top to OSC.2's bottom; these three are labelled beside the
-    lever, as the column is only 70 wide. */
+    lever, as the column is only 70 wide. QUALITY has its own box under
+    LEVEL (up = HIGH: 4x oversampled; down = LOW). */
 struct Toggle
 {
 	ParamID tag;
@@ -135,6 +137,7 @@ constexpr Toggle kToggles[] = {
 	{ kNoiseModel, 487, 212, "ORIG", "MODERN", nullptr, true },
 	{ kNoiseColour, 487, 258, "BLUE", "RED", "WHITE", true },
 	{ kRingModel, 487, 384, "ORIG", "MODERN", nullptr, true },
+	{ kQuality, 1142, 374, "HIGH", "LOW" },
 };
 
 /** The ES lamps, between ATT and DECAY. */

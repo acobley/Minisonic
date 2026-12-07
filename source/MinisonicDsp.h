@@ -25,6 +25,7 @@
 #pragma once
 
 #include "MinisonicParams.h"
+#include "HalfBand.h"
 
 #include <cstdint>
 
@@ -117,7 +118,12 @@ private:
 		double lastSync = 0.0;   // the SYNC input last sample, to find its reset step
 		bool   syncArmed = true; // a step fires one spike; re-armed once the input rises again
 		double dcX = 0.0, dcY = 0.0;   // the output coupling capacitor (a one-pole high-pass)
+		// HIGH QUALITY sync: the smoothing either side of a reset or spike.
+		double syncPre = 0.0, syncPost = 0.0, carry = 0.0, resetTo = 0.0, resetFrac = 0.0;
+		bool   syncReset = false, skipPostBlep = false;
 	};
+	bool   mOsc1Wrapped = false;       // OSC1 wrapped during this sample's step
+	double mOsc1WrapFraction = 0.0;    // and how far into it
 
 	/** DRIFT. Real oscillators are never quite still: the pitch wanders
 	    by a few cents as components warm and cool, and a cold instrument
@@ -181,7 +187,18 @@ private:
 	double kbdTargetVolts () const;
 	void   updateOscFreq (int o);
 
-	double mSampleRate = 44100.0;
+	double mSampleRate = 44100.0;   // the INTERNAL rate: mHostRate x mOs
+	double mHostRate = 44100.0;
+	/** QUALITY: 1 = LOW (the engine at the host's rate), 4 = HIGH (4x
+	    oversampled, band-limited sync). Changed between blocks. */
+	int mOs = 1, mOsRequested = 1;
+	HalfBand::FirUpsampler2x mUp1, mUp2;   // EXT IN: linear phase, so its waveform is kept
+	HalfBand::Upsampler2x<12> mNoiseUp1[2];   // the noise (white, Gaussian): made at the host's rate
+	HalfBand::Upsampler2x<6> mNoiseUp2[2];
+	HalfBand::Downsampler2x<12> mDown1[2];
+	HalfBand::Downsampler2x<6> mDown2[2];
+	void applyRate ();
+	void tick (double extIn, double whiteIn, double gaussIn, double& outL, double& outR);
 	double mCouplingR = 0.0;   // the coupling capacitor's pole, per sample
 	double mSmoothCoeff = 0.0;
 

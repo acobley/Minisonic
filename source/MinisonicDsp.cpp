@@ -158,6 +158,22 @@ inline double xorshiftUniform (uint32_t& state)
 	return static_cast<double> (state) * (2.0 / 4294967296.0) - 1.0;
 }
 
+/** HIGH QUALITY (Andy, 7 Dec 2026): the engine runs at 4x the host's
+    rate, between two half-band stages each way (HalfBand.h). Stage 1
+    (host <-> 2x) is sharp: 12 coefficients, flat to 20 kHz at 44.1 and
+    48 kHz, aliases down by 90 dB or more. Stage 2 (2x <-> 4x) has room
+    to spare: 6 coefficients, 100 dB. These take the outputs down. */
+constexpr double kHalfBand1Transition = 0.04;
+constexpr double kHalfBand2Transition = 0.1;
+constexpr int kHighQualityFactor = 4;
+/** EXT IN goes up through LINEAR-phase FIR half-bands instead (79 and 23
+    taps, Kaiser, 100 dB): the IIR's phase shift near the top changes the
+    waveform, and the ring and the filter's drive would make different
+    harmonics of it. EXT IN is about 0.45 ms late in HIGH QUALITY. */
+constexpr int kExtUpTaps1 = 79;
+constexpr int kExtUpTaps2 = 23;
+constexpr double kExtUpAttenuationDb = 100.0;
+
 /** polyBLEP: the band-limiting correction at a waveform step. */
 inline double polyBlep (double t, double dt)
 {
@@ -204,6 +220,15 @@ MinisonicDsp::MinisonicDsp ()
 {
 	// Every parameter to its table default, so an engine nobody configures
 	// still plays the default patch.
+	mUp1.design (kExtUpTaps1, kExtUpAttenuationDb);
+	mUp2.design (kExtUpTaps2, kExtUpAttenuationDb);
+	for (int ch = 0; ch < 2; ++ch)
+	{
+		mDown1[ch].design (kHalfBand1Transition);
+		mDown2[ch].design (kHalfBand2Transition);
+		mNoiseUp1[ch].design (kHalfBand1Transition);
+		mNoiseUp2[ch].design (kHalfBand2Transition);
+	}
 	for (int i = 0; i < kParamCount; ++i)
 		setParam (kParams[i].id, kParams[i].toInternal (kParams[i].defaultNormalized ()));
 	setSampleRate (44100.0);
@@ -232,7 +257,16 @@ double MinisonicDsp::Drift::nextRandom ()
 //------------------------------------------------------------------------
 void MinisonicDsp::setSampleRate (double sampleRate)
 {
-	mSampleRate = (sampleRate > 1000.0) ? sampleRate : 44100.0;
+	mHostRate = (sampleRate > 1000.0) ? sampleRate : 44100.0;
+	applyRate ();
+}
+
+//------------------------------------------------------------------------
+// Everything that depends on the internal rate: the host's x QUALITY's
+// oversampling.
+void MinisonicDsp::applyRate ()
+{
+	mSampleRate = mHostRate * mOs;
 	mSmoothCoeff = 1.0 - std::exp (-1.0 / (kSmoothSeconds * mSampleRate));
 	mDriftSmoothCoeff = 1.0 - std::exp (-1.0 / (kWanderSmoothSeconds * mSampleRate));
 	mCouplingR = std::exp (-2.0 * 3.14159265358979323846 * kCouplingHz / mSampleRate);
@@ -245,18 +279,24 @@ void MinisonicDsp::setSampleRate (double sampleRate)
 //------------------------------------------------------------------------
 void MinisonicDsp::updateNoiseCoeffs ()
 {
-	const double sr = mSampleRate;
-	designFirstOrder (mNoiseHp, 0.0, kNoiseHpHz, sr);
-	designFirstOrder (mNoiseLp, -1.0, kNoiseLpHz, sr);
-	for (int k = 0; k < kBlueSections; ++k)
-	{
-		const double zero = kBlueLowestZeroHz * std::pow (4.0, k);
-		designFirstOrder (mBlue[k], zero, 2.0 * zero, sr);
-	}
-	designFirstOrder (mRed, -1.0, kRedPoleHz, sr);
+	// Level matching first, always at the HOST's rate: in HIGH QUALITY the
+	// noise is made at the host's rate and brought up, so the band it
+	// fills - and each colour's level in it - is the same as in LOW.
+	auto designAll = [this] (double rate) {
+		designFirstOrder (mNoiseHp, 0.0, kNoiseHpHz, rate);
+		designFirstOrder (mNoiseLp, -1.0, kNoiseLpHz, rate);
+		for (int k = 0; k < kBlueSections; ++k)
+		{
+			const double zero = kBlueLowestZeroHz * std::pow (4.0, k);
+			designFirstOrder (mBlue[k], zero, 2.0 * zero, rate);
+		}
+		designFirstOrder (mRed, -1.0, kRedPoleHz, rate);
+	};
+	const double sr = mHostRate;
+	designAll (sr);
 
-	// Level matching: each colour's power gain (its impulse response's
-	// energy, heard through a 20 Hz high-pass) against its model's WHITE.
+	// Each colour's power gain (its impulse response's energy, heard
+	// through a 20 Hz high-pass) against its model's WHITE.
 	const int n = static_cast<int> (sr);
 	for (int model = 0; model < 2; ++model)
 	{
@@ -285,6 +325,9 @@ void MinisonicDsp::updateNoiseCoeffs ()
 		for (int colour = 0; colour < 3; ++colour)
 			mColourGain[model][colour] = (power[colour] > 0.0) ? std::sqrt (power[0] / power[colour]) : 1.0;
 	}
+
+	// Then the filters themselves, at the internal rate.
+	designAll (mSampleRate);
 }
 
 //------------------------------------------------------------------------
@@ -387,6 +430,7 @@ void MinisonicDsp::setParam (ParamID id, double v)
 			break;
 		case kRingLevel:    mRingLevel.set (v); break;
 		case kRingModel:    mRingModel.set (v >= 0.5 ? 1.0 : 0.0); break;
+		case kQuality:      mOsRequested = (v >= 0.5) ? kHighQualityFactor : 1; break;
 
 		case kFilterFreq:   mFilterFreqOct.set (std::log2 (v)); break;
 		case kFilterResp:   mFilterResp.set (v); break;
@@ -599,8 +643,11 @@ constexpr double kLadderMakeUp = 0.5;
 
 double MinisonicDsp::Ladder::process (double x, double resonanceHz, double response, double sampleRate)
 {
-	const double fc = resonanceHz / kLadderPeak;
-	const double g = std::tan (kPi * std::min (fc, 0.49 * sampleRate) / sampleRate);
+	// FREQ is the resonance peak, which sits kLadderPeak above the RC
+	// corner. Prewarp the PEAK, not the corner, so the bilinear map puts
+	// the peak (and self-oscillation) on FREQ at any sample rate: warping
+	// the corner left a 12 kHz peak 50 cents flat at 48 kHz.
+	const double g = std::tan (kPi * std::min (resonanceHz, 0.49 * sampleRate) / sampleRate) / kLadderPeak;
 	const double k = response * kLadderMaxFeedback * resonanceHz / (resonanceHz + kLadderFeedbackKnee);
 
 	// The drive's secant gain at last sample's operating point.
@@ -666,11 +713,75 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 	if (left == nullptr || right == nullptr || numSamples <= 0)
 		return;
 
-	const double c = mSmoothCoeff;
-	const double sr = mSampleRate;
-	const double maxHz = kMaxFreqFraction * sr;
+	// QUALITY is changed between blocks, never inside one.
+	if (mOsRequested != mOs)
+	{
+		mOs = mOsRequested;
+		applyRate ();
+		mUp1.clear ();
+		mUp2.clear ();
+		for (int k = 0; k < 2; ++k)
+		{
+			mNoiseUp1[k].clear ();
+			mNoiseUp2[k].clear ();
+		}
+		for (int ch = 0; ch < 2; ++ch)
+		{
+			mDown1[ch].clear ();
+			mDown2[ch].clear ();
+		}
+	}
 
 	for (int i = 0; i < numSamples; ++i)
+	{
+		const double x = ext ? finite (static_cast<double> (ext[i])) : 0.0;
+
+		// NOISE, made at the host's rate in both qualities, so it fills the
+		// same band at the same level. MODERN: uniform white, the stream it
+		// always was. ORIGINAL: near-Gaussian (four uniforms: the same RMS,
+		// peaks to 3.5 x RMS like diode noise), from its own stream.
+		const double white = xorshiftUniform (mNoiseState);
+		const double gauss = 0.5 * (xorshiftUniform (mGaussState) + xorshiftUniform (mGaussState)
+		                            + xorshiftUniform (mGaussState) + xorshiftUniform (mGaussState));
+
+		double l = 0.0, r = 0.0;
+		if (mOs == 1)
+			tick (x, white, gauss, l, r);   // LOW QUALITY: the engine at the host's rate
+		else
+		{
+			// HIGH QUALITY: the engine at 4x, EXT IN and the noise up
+			// through two half-band stages, the outputs down through two.
+			double e[4], w[4], g[4], L[4], R[4];
+			auto up = [] (auto& s1, auto& s2, double in, double* out) {
+				double u0 = 0.0, u1 = 0.0;
+				s1.process (in, u0, u1);
+				s2.process (u0, out[0], out[1]);
+				s2.process (u1, out[2], out[3]);
+			};
+			up (mUp1, mUp2, x, e);
+			up (mNoiseUp1[0], mNoiseUp2[0], white, w);
+			up (mNoiseUp1[1], mNoiseUp2[1], gauss, g);
+			for (int k = 0; k < 4; ++k)
+				tick (e[k], w[k], g[k], L[k], R[k]);
+			l = mDown1[0].process (mDown2[0].process (L[0], L[1]), mDown2[0].process (L[2], L[3]));
+			r = mDown1[1].process (mDown2[1].process (R[0], R[1]), mDown2[1].process (R[2], R[3]));
+		}
+		left[i]  = static_cast<float> (finite (l));
+		right[i] = static_cast<float> (finite (r));
+	}
+}
+
+//------------------------------------------------------------------------
+// One sample of the whole engine at the internal rate (mSampleRate: the
+// host's rate in LOW QUALITY, 4x it in HIGH).
+void MinisonicDsp::tick (double extIn, double whiteIn, double gaussIn, double& outL, double& outR)
+{
+	const double c = mSmoothCoeff;
+	const double sr = mSampleRate;
+	// The top of every frequency range follows the HOST's rate, so HIGH
+	// QUALITY plays the same notes and filter settings as LOW.
+	const double maxHz = kMaxFreqFraction * mHostRate;
+
 	{
 		//---- KEYBOARD --------------------------------------------------
 		const double target = kbdTargetVolts ();
@@ -683,13 +794,10 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 		//---- NOISE, EXT ------------------------------------------------
 		// xorshift32: white, uniform in -1..1.
 		{
-			// MODERN: uniform white, the stream it always was.
-			const double white = xorshiftUniform (mNoiseState);
-			// ORIGINAL: near-Gaussian (four uniforms: same RMS, peaks to
-			// 3.5 x RMS like diode noise), through the article's 110 Hz
+			// The raw noise comes in from render (): made at the host's
+			// rate (see there). ORIGINAL: through the article's 110 Hz
 			// high-pass and the 741's roll-off. Both run; MODEL crossfades.
-			const double gauss = 0.5 * (xorshiftUniform (mGaussState) + xorshiftUniform (mGaussState)
-			                            + xorshiftUniform (mGaussState) + xorshiftUniform (mGaussState));
+			const double white = whiteIn, gauss = gaussIn;
 			const double original = mNoiseHp.process (mNoiseLp.process (gauss));
 			const double mm = mNoiseModel.step (c);
 			const double src = white + (original - white) * mm;
@@ -708,7 +816,7 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 		// EXT IN: the plug-in's audio input (the "Ext In" side-chain bus),
 		// mixed to mono, at its own level - a 0 dBFS input is +-1, like
 		// every other audio jack. Not routed anywhere unless patched.
-		mJack[kJackExtIn] = ext ? finite (static_cast<double> (ext[i])) : 0.0;
+		mJack[kJackExtIn] = extIn;
 
 		//---- ENVELOPE SHAPERS: the envelope half -----------------------
 		for (int e = 0; e < 2; ++e)
@@ -790,8 +898,9 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 			// heights on this ramp, which resets only if the two together
 			// reach the threshold. Otherwise the spike just shows.
 			double spike = 0.0;
-			if (o == 1)
+			if (o == 1 && mOs == 1)
 			{
+				// LOW QUALITY: exactly as before.
 				const double syncLev = mSyncLev.step (c);
 				const double in = readInput (kJackOsc2Sync);
 				const double step = in - osc.lastSync;
@@ -808,9 +917,71 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 						spike = height * kSpikeSeconds * sr;
 				}
 			}
+			else if (o == 1)
+			{
+				// HIGH QUALITY: band-limited sync. Each reset is placed in
+				// time to a fraction of a sample and its jump smoothed with
+				// the same polyBLEP as the saw's own; a spike that does not
+				// reset is shared between the two samples around it.
+				const double syncLev = mSyncLev.step (c);
+				const double in = readInput (kJackOsc2Sync);
+				const double step = in - osc.lastSync;
+				osc.lastSync = in;
+				const int src = mSource[kJackOsc2Sync];
+				const bool fromOsc1 = (src == kJackOsc1Out1 || src == kJackOsc1Out2);
+				bool fire = false;
+				double f = 0.0;   // when, as a fraction of the way to the next sample
+				if (fromOsc1)
+				{
+					// Straight from OSC1: its wrap's exact time is known. Its
+					// edge must be big enough to trip the comparator, as below.
+					fire = mOsc1Wrapped && 2.0 * std::fabs (mOscSig[0].current) > kSyncStep / mOs;
+					f = mOsc1WrapFraction;
+				}
+				else if (step >= 0.0)
+					osc.syncArmed = true;
+				else if (osc.syncArmed && step < -kSyncStep / mOs)
+				{
+					// Any other source: the step happened by now; put it here.
+					osc.syncArmed = false;
+					fire = true;
+				}
+				if (fire && syncLev > 0.0)
+				{
+					const double height = syncLev * kSyncSpikeMax;
+					const double t = osc.phase;
+					double atReset = t + f * dt;
+					if (atReset >= 1.0)
+						atReset -= 1.0;   // its own reset came first (rare)
+					if (atReset + height >= 1.0)
+					{
+						// The jump: from 2 x atReset - 1 down to -1.
+						const double jump = -2.0 * atReset;
+						osc.syncPre = 0.5 * jump * (1.0 - f) * (1.0 - f);
+						osc.syncPost = -0.5 * jump * f * f;
+						osc.resetTo = (1.0 - f) * dt;
+						osc.resetFrac = f;
+						osc.syncReset = true;
+					}
+					else
+					{
+						const double area = 2.0 * height * kSpikeSeconds * sr;
+						osc.syncPre = area * (1.0 - f);
+						osc.syncPost = area * f;
+					}
+				}
+			}
 
 			const double t = osc.phase;
-			const double ramp = 2.0 * t - 1.0 - polyBlep (t, dt) + 2.0 * spike;
+			double blep = polyBlep (t, dt);
+			if (osc.skipPostBlep && t < dt)
+				blep = 0.0;   // just reset by sync: its jump is already smoothed
+			if (osc.syncReset && t > 1.0 - dt && t + osc.resetFrac * dt < 1.0)
+				blep = 0.0;   // reset before reaching its own threshold: no wrap to smooth
+			const double ramp = 2.0 * t - 1.0 - blep + 2.0 * spike + osc.syncPre + osc.carry;
+			osc.carry = osc.syncPost;
+			osc.syncPre = osc.syncPost = 0.0;
+			osc.skipPostBlep = false;
 
 			// The coupling capacitor: no DC, so a ramp shortened by sync
 			// stays centred (and a very slow one sags, as the hardware's did).
@@ -824,9 +995,24 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 			mJack[(o == 0) ? kJackOsc1Out1 : kJackOsc2Out1] = out;
 			mJack[(o == 0) ? kJackOsc1Out2 : kJackOsc2Out2] = out;
 
-			osc.phase += dt;
-			if (osc.phase >= 1.0)
-				osc.phase -= std::floor (osc.phase);
+			if (osc.syncReset)
+			{
+				osc.phase = osc.resetTo;
+				osc.syncReset = false;
+				osc.skipPostBlep = true;
+			}
+			else
+			{
+				osc.phase += dt;
+				if (o == 0)
+				{
+					// For HIGH QUALITY sync: did OSC1 wrap, and when.
+					mOsc1Wrapped = osc.phase >= 1.0;
+					mOsc1WrapFraction = mOsc1Wrapped ? (1.0 - t) / dt : 0.0;
+				}
+				if (osc.phase >= 1.0)
+					osc.phase -= std::floor (osc.phase);
+			}
 		}
 
 		//---- RING MODULATOR --------------------------------------------
@@ -872,8 +1058,8 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 			r += in * std::sin (angle);
 		}
 		const double gain = mOutGain.step (c);
-		left[i]  = static_cast<float> (finite (l * gain));
-		right[i] = static_cast<float> (finite (r * gain));
+		outL = l * gain;
+		outR = r * gain;
 	}
 }
 
