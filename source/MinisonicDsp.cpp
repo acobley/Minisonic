@@ -197,6 +197,14 @@ inline double clampd (double v, double lo, double hi) { return v < lo ? lo : (v 
     -ffinite-math-only (see PORT_FINITE_MATH_FLAGS in CMakeLists.txt). */
 inline double finite (double v) { return std::isfinite (v) ? v : 0.0; }
 
+/** A sample for the host: finite, and a value too small for a float to
+    hold normally (a filter's tail ringing out) goes out as 0. */
+inline float toOutput (double v)
+{
+	v = finite (v);
+	return static_cast<float> (std::fabs (v) < 1e-30 ? 0.0 : v);
+}
+
 /** THE SUPPLY RAILS. A patch can feed any output back into any input, and
     some loops have gain above one (ring out into ring A, the filter into
     itself) - in hardware they stop at the rails. Every module that can
@@ -766,8 +774,29 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 			l = mDown1[0].process (mDown2[0].process (L[0], L[1]), mDown2[0].process (L[2], L[3]));
 			r = mDown1[1].process (mDown2[1].process (R[0], R[1]), mDown2[1].process (R[2], R[3]));
 		}
-		left[i]  = static_cast<float> (finite (l));
-		right[i] = static_cast<float> (finite (r));
+		left[i]  = toOutput (l);
+		right[i] = toOutput (r);
+	}
+	// Belt and braces under the processor's FTZ: with nothing going in, the
+	// filters' state rings down geometrically into denormals if nothing
+	// flushes them. Once a block, anything below 1e-30 becomes 0.
+	auto flush = [] (double& v) { if (std::fabs (v) < 1e-30) v = 0.0; };
+	flush (mFilter.ic1);
+	flush (mFilter.ic2);
+	for (double& v : mLadder.v)
+		flush (v);
+	flush (mLadder.u);
+	if (mOs > 1)
+	{
+		// Likewise under the processor's FTZ: the resamplers ring
+		// down into denormals after the sound stops if nothing flushes them.
+		for (int ch = 0; ch < 2; ++ch)
+		{
+			mDown1[ch].flushTiny ();
+			mDown2[ch].flushTiny ();
+			mNoiseUp1[ch].flushTiny ();
+			mNoiseUp2[ch].flushTiny ();
+		}
 	}
 }
 

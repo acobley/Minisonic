@@ -87,6 +87,18 @@ struct Chains
 			x[i] = y[i] = 0.0;
 	}
 
+	/** Zero any state that has decayed below 1e-30 (once a block): after
+	    the sound stops the all-pass state rings down geometrically and
+	    would otherwise reach denormals where the FPU does not flush them. */
+	void flushTiny ()
+	{
+		for (int i = 0; i < N; ++i)
+		{
+			if (std::fabs (x[i]) < 1e-30) x[i] = 0.0;
+			if (std::fabs (y[i]) < 1e-30) y[i] = 0.0;
+		}
+	}
+
 	/** Branch 0 through the even sections, branch 1 through the odd. */
 	void run (double& b0, double& b1)
 	{
@@ -111,6 +123,7 @@ struct Upsampler2x
 	Chains<N> ch;
 	void design (double transition) { HalfBand::design (ch.coef, N, transition); }
 	void clear () { ch.clear (); }
+	void flushTiny () { ch.flushTiny (); }
 	/** One sample in; out0 then out1 in time order. */
 	void process (double in, double& out0, double& out1)
 	{
@@ -127,6 +140,7 @@ struct Downsampler2x
 	Chains<N> ch;
 	void design (double transition) { HalfBand::design (ch.coef, N, transition); }
 	void clear () { ch.clear (); }
+	void flushTiny () { ch.flushTiny (); }
 	/** Two samples in time order; one out. */
 	double process (double in0, double in1)
 	{

@@ -9,12 +9,14 @@
 //------------------------------------------------------------------------
 
 #include "AboutInfo.h"
+#include "DenormalGuard.h"
 #include "MinisonicDsp.h"
 #include "MinisonicLayout.h"
 #include "MinisonicParams.h"
 #include "MinisonicPresets.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -1317,6 +1319,87 @@ void testEsModels ()
 } // anonymous namespace
 
 //------------------------------------------------------------------------
+//------------------------------------------------------------------------
+/** DENORMALS: the processor flushes them (FTZ/DAZ on x86, FZ on ARM), and
+    the DSP keeps its own tails out of them as well, for a host or a test
+    that does not: a filter ringing out, the HIGH resamplers after a note,
+    the model crossfades settling. */
+void testDenormals ()
+{
+	std::printf ("\n-- denormals\n");
+	{
+		volatile double tiny = DBL_MIN;
+		volatile float tinyF = FLT_MIN;
+		ScopedFlushDenormals guard;
+		const double d = tiny * 0.5;
+		const float f = tinyF * 0.5f;
+		check (d == 0.0 && f == 0.0f, "ScopedFlushDenormals flushes double and float results to zero");
+	}
+	{
+		volatile double tiny = DBL_MIN;
+		const double d = tiny * 0.5;
+		check (d != 0.0, "and puts the FPU back as it found it");
+	}
+
+	auto den = [] (double v) { return v != 0.0 && std::fabs (v) < DBL_MIN; };
+	bool clean = true;
+	for (int q = 0; q < 2; ++q)
+		for (int model = 0; model < 2; ++model)
+			for (double resp : { 0.0, 100.0 })
+			{
+				MinisonicDsp dsp;
+				dsp.setSampleRate (kRate);
+				unplugAll (dsp);
+				dsp.setPatch (kJackFilterIn, kJackExtIn);
+				dsp.setPatch (kJackPan1, kJackFilterOut);
+				setPlain (dsp, kFilterModel, model);
+				setPlain (dsp, kFilterResp, resp);
+				setPlain (dsp, kQuality, q);
+				setPlain (dsp, kEs1Model, 1 - model);   // a crossfade heading for 0
+				dsp.reset ();
+				setPlain (dsp, kEs1Model, model);
+				std::vector<float> l (256), r (256), ext (256);
+				uint32_t st = 1;
+				for (int b = 0; b < static_cast<int> (30.0 * kRate / 256); ++b)
+				{
+					for (float& e : ext)
+					{
+						st ^= st << 13; st ^= st >> 17; st ^= st << 5;
+						e = (b < 50) ? static_cast<float> (st * (1.0 / 4294967296.0) - 0.5) : 0.0f;
+					}
+					dsp.render (l.data (), r.data (), 256, ext.data ());
+					for (int i = 0; i < 256; ++i)
+						clean = clean && !(l[i] != 0.f && std::fabs (l[i]) < FLT_MIN) && !(r[i] != 0.f && std::fabs (r[i]) < FLT_MIN);
+					clean = clean && !den (dsp.jackValue (kJackFilterOut));
+				}
+			}
+	check (clean, "no FTZ: a burst through the filter, then 30 s of silence, never leaves a denormal (LOW and HIGH)");
+
+	bool presets = true;
+	for (int p = 0; p < factoryPresetCount (); ++p)
+	{
+		double values[kNumParams];
+		factoryPresetValues (p, values);
+		MinisonicDsp dsp;
+		dsp.setSampleRate (kRate);
+		for (int i = 0; i < kParamCount; ++i)
+			dsp.setParam (static_cast<ParamID> (i), kParams[i].toInternal (values[i]));
+		setPlain (dsp, kQuality, 1);
+		dsp.reset ();
+		dsp.noteOn (57);
+		std::vector<float> l (256), r (256);
+		for (int b = 0; b < static_cast<int> (32.0 * kRate / 256); ++b)
+		{
+			if (b == static_cast<int> (1.0 * kRate / 256))
+				dsp.noteOff (57);
+			dsp.render (l.data (), r.data (), 256);
+			for (int i = 0; i < 256; ++i)
+				presets = presets && !(l[i] != 0.f && std::fabs (l[i]) < FLT_MIN) && !(r[i] != 0.f && std::fabs (r[i]) < FLT_MIN);
+		}
+	}
+	check (presets, "no FTZ: every preset in HIGH, released and left 30 s, puts out no denormals");
+}
+
 int main ()
 {
 	testParamTable ();
@@ -1337,6 +1420,7 @@ int main ()
 	testRingModels ();
 	testNoiseModels ();
 	testQuality ();
+	testDenormals ();
 	testHeaderAndAbout ();
 	std::printf ("\n%s: %d failure(s)\n", gFailures ? "FAILED" : "ALL PASSED", gFailures);
 	return gFailures;

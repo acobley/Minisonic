@@ -235,3 +235,23 @@ and runs `ctest` on both, and uploads `Minisonic-windows-vst3`.
 Windows build; check the artifact path (`build/VST3/Release/*.vst3`) in its
 log. Install by copying the whole `Minisonic.vst3` folder to
 `C:\Program Files\Common Files\VST3` (Unblock the zip first).
+
+## Denormals (7 Dec 2026)
+
+Checked the whole path, LOW and HIGH, x86_64 (Rosetta) and arm64, with a
+harness that scans every state variable through 60 s of silence after
+each preset's note and after an EXT IN burst into the filters, ring and
+ES (scratch: denorm.cpp).
+
+- The processor's ScopedFlushDenormals (DenormalGuard.h, top of
+  process()) sets FTZ+DAZ on x86 and FZ on arm64 and restores it. With it
+  on, nothing goes denormal anywhere. This is what protects the plug-in.
+- Without it (a host that calls the DSP some other way, or the tests),
+  these rang down into denormals: the HIGH output half-band chains, the
+  model/colour crossfade smoothers heading for 0, the MODERN SVF ic1/ic2,
+  the ladder v[]/u, and float output samples below FLT_MIN. Now:
+  Smoothed::step lands on its target within 1e-12; render() zeroes filter
+  and resampler state below 1e-30 once a block; output samples below
+  1e-30 go out as 0. No audible change (all tests unchanged), cost nil.
+- No CPU penalty measured on arm64 (it has none); silence costs the same
+  as sound. testDenormals covers the guard and the no-FTZ tails.

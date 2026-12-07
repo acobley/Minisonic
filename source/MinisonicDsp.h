@@ -51,7 +51,15 @@ struct Smoothed
 	double target  = 0.0;
 	void set (double v) { target = v; }
 	void snap () { current = target; }
-	double step (double coeff) { current += (target - current) * coeff; return current; }
+	/** One step towards the target. Lands on it exactly once within 1e-12,
+	    so a smoother heading for 0 never decays into denormals (in a host
+	    that does not flush them, and in the tests). */
+	double step (double coeff)
+	{
+		const double d = target - current;
+		current = (std::fabs (d) < 1e-12) ? target : current + d * coeff;
+		return current;
+	}
 };
 
 /** Schmitt-trigger gate reader: high above 0.5, low below 0.25, so a
