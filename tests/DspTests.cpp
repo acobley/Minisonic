@@ -1320,6 +1320,91 @@ void testEsModels ()
 
 //------------------------------------------------------------------------
 //------------------------------------------------------------------------
+/** EXT IN LEVEL and its VU meter (Andy, 8 Dec 2026): Off to +6 dB, unity
+    by default; the meter reads the signal after it with VU ballistics. */
+void testExtInLevel ()
+{
+	std::printf ("\n-- EXT IN LEVEL and the VU meter\n");
+	check (std::fabs (paramDef (kExtInLevel).toPlain (paramDef (kExtInLevel).defaultNormalized ())) < 1e-9,
+	       "EXT IN LEVEL defaults to 0 dB (old projects unchanged)");
+	check (isGlobalSetting (kExtInLevel), "EXT IN LEVEL is a plug-in setting: a factory preset leaves it as it is");
+
+	auto jackPeak = [] (double db) {
+		MinisonicDsp dsp;
+		dsp.setSampleRate (kRate);
+		unplugAll (dsp);
+		setPlain (dsp, kExtInLevel, db);
+		dsp.reset ();
+		double peak = 0.0;
+		float l, r;
+		for (int i = 0; i < 4800; ++i)
+		{
+			const float x = static_cast<float> (0.25 * std::sin (2.0 * kPi * 1000.0 * i / kRate));
+			dsp.render (&l, &r, 1, &x);
+			if (i > 2400)
+				peak = std::max (peak, std::fabs (dsp.jackValue (kJackExtIn)));
+		}
+		return peak;
+	};
+	const double unity = jackPeak (0.0), boost = jackPeak (6.0), cut = jackPeak (-12.0), off = jackPeak (-48.0);
+	std::printf ("      EXT IN peak for a 0.25 sine: 0 dB %.4f, +6 dB %.4f, -12 dB %.4f, Off %.4f\n", unity, boost, cut, off);
+	check (std::fabs (unity - 0.25) < 1e-3 && std::fabs (20.0 * std::log10 (boost / unity) - 6.0) < 0.05
+	       && std::fabs (20.0 * std::log10 (cut / unity) + 12.0) < 0.05 && off == 0.0,
+	       "EXT IN LEVEL: unity at 0 dB, +6 dB at the top, silence at Off");
+
+	// The meter: a -18 dBFS sine reads 0 VU; a step reaches 99 % in about
+	// 300 ms and overshoots by about 1.5 %, as IEC 60268-17 asks.
+	auto meter = [] (double dbfs, double db, double seconds, double* at300ms, double* peakReading) {
+		MinisonicDsp dsp;
+		dsp.setSampleRate (kRate);
+		unplugAll (dsp);
+		setPlain (dsp, kExtInLevel, db);
+		dsp.reset ();
+		const double a = std::pow (10.0, dbfs / 20.0);
+		float l, r;
+		double peak = 0.0;
+		const int n = static_cast<int> (seconds * kRate);
+		for (int i = 0; i < n; ++i)
+		{
+			const float x = static_cast<float> (a * std::sin (2.0 * kPi * 1000.0 * i / kRate));
+			dsp.render (&l, &r, 1, &x);
+			peak = std::max (peak, dsp.extMeter ());
+			if (at300ms && i == static_cast<int> (0.3 * kRate))
+				*at300ms = dsp.extMeter ();
+		}
+		if (peakReading)
+			*peakReading = peak;
+		return dsp.extMeter ();
+	};
+	double at300 = 0.0, over = 0.0;
+	const double zero = meter (-18.0, 0.0, 2.0, &at300, &over);
+	const double boosted = meter (-18.0, 6.0, 2.0, nullptr, nullptr);
+	std::printf ("      -18 dBFS sine: %+.2f VU; with +6 dB %+.2f VU; 300 ms after the step %.1f %%, overshoot %.1f %%\n",
+	             20.0 * std::log10 (zero), 20.0 * std::log10 (boosted), 100.0 * at300 / zero, 100.0 * (over / zero - 1.0));
+	check (std::fabs (20.0 * std::log10 (zero)) < 0.2, "the VU meter reads 0 VU for a -18 dBFS sine");
+	check (std::fabs (20.0 * std::log10 (boosted) - 6.0) < 0.2, "and reads after EXT IN LEVEL");
+	check (at300 / zero > 0.97 && at300 / zero < 1.03 && over / zero > 1.005 && over / zero < 1.03,
+	       "VU ballistics: 99 % in 300 ms, about 1.5 % overshoot");
+	double dummy = 0.0;
+	const double silent = meter (-1000.0, 0.0, 0.5, nullptr, &dummy);   // a = 0
+	check (silent == 0.0, "with nothing coming in, the needle rests at the stop");
+
+	// The panel: the meter and LEV. sit inside the EXT IN box, clear of each other.
+	const Layout::Rect m = Layout::kVuMeter;
+	const Layout::Box* box = nullptr;
+	for (const auto& b : Layout::kBoxes)
+		if (std::string (b.title) == "EXT IN")
+			box = &b;
+	const Layout::Knob* lev = nullptr;
+	for (const auto& k : Layout::kKnobs)
+		if (k.tag == kExtInLevel)
+			lev = &k;
+	check (box && lev && m.left > box->r.left && m.right < box->r.right && m.top > box->r.top && m.bottom < box->r.bottom
+	       && lev->x - lev->r - 7.0 > m.right && lev->x + lev->r + 7.0 < box->r.right,
+	       "the VU meter and LEV. fit the EXT IN box, under the KEYBOARD");
+}
+
+//------------------------------------------------------------------------
 /** DENORMALS: the processor flushes them (FTZ/DAZ on x86, FZ on ARM), and
     the DSP keeps its own tails out of them as well, for a host or a test
     that does not: a filter ringing out, the HIGH resamplers after a note,
@@ -1421,6 +1506,7 @@ int main ()
 	testNoiseModels ();
 	testQuality ();
 	testDenormals ();
+	testExtInLevel ();
 	testHeaderAndAbout ();
 	std::printf ("\n%s: %d failure(s)\n", gFailures ? "FAILED" : "ALL PASSED", gFailures);
 	return gFailures;

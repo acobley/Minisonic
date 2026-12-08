@@ -49,7 +49,8 @@ struct Box
 };
 
 constexpr Box kBoxes[] = {
-	{ { 50, 140, 200, 360 }, "KEYBOARD", 125 },
+	{ { 50, 120, 200, 280 }, "KEYBOARD", 125 },
+	{ { 50, 295, 200, 410 }, "EXT IN", 125 },
 	{ { 220, 120, 460, 235 }, "OSC.1", 360 },
 	{ { 220, 295, 460, 410 }, "OSC.2", 360 },
 	{ { 475, 120, 545, 284 }, "NOISE", 510 },
@@ -66,9 +67,11 @@ constexpr Box kBoxes[] = {
 };
 
 constexpr Knob kKnobs[] = {
-	{ kKbdPort,     90, 262, 15, Cap::Grey,   "PORT" },
-	{ kKbdTune,     160, 200, 15, Cap::Grey,  "TUNE" },
-	{ kKbdSpan,     160, 312, 18, Cap::Blue,  "SPAN" },
+	{ kKbdPort,     90, 212, 15, Cap::Grey,   "PORT" },
+	{ kKbdTune,     160, 172, 15, Cap::Grey,  "TUNE" },
+	{ kKbdSpan,     160, 248, 18, Cap::Blue,  "SPAN" },
+
+	{ kExtInLevel,  174, 370, 13, Cap::Grey,  "LEV." },
 
 	{ kOsc1Freq,    270, 184, 28, Cap::Silver, "FREQ", 0, 4 },
 	{ kOsc1Mod,     360, 188, 18, Cap::Red,   "MOD" },
@@ -139,6 +142,11 @@ constexpr Toggle kToggles[] = {
 	{ kRingModel, 487, 384, "ORIG", "MODERN", nullptr, true },
 	{ kQuality, 1142, 374, "HIGH", "LOW" },
 };
+
+/** EXT IN's VU meter (Andy, 8 Dec 2026): an old lit-needle meter, under
+    the KEYBOARD in its own box with the LEV. knob (Off to +6 dB) beside
+    it. It reads EXT IN after LEV., what the modules get. */
+constexpr Rect kVuMeter { 58, 312, 146, 396 };
 
 /** The ES lamps, between ATT and DECAY. */
 struct Lamp { double x, y; int es; };

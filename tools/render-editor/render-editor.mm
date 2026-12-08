@@ -83,6 +83,7 @@ int main (int argc, char** argv)
 	auto* controller = new MinisonicController;
 	controller->initialize (nullptr);
 	controller->setParamNormalized (kEs1Live, 0.8);   // one lamp lit, for the picture
+	controller->setParamNormalized (kExtInMeter, 0.5 * 0.708);   // the VU needle at -3 VU
 
 	auto* editor = new MinisonicEditor (controller);
 	controller->editorAttached (editor);

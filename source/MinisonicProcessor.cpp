@@ -112,7 +112,7 @@ tresult PLUGIN_API MinisonicProcessor::setActive (TBool state)
 	if (state)
 	{
 		mDsp.reset ();
-		mLastLamp[0] = mLastLamp[1] = -1.0;
+		mLastLamp[0] = mLastLamp[1] = mLastLamp[2] = -1.0;
 		sendAudioSettings ();
 	}
 	else
@@ -357,15 +357,17 @@ void MinisonicProcessor::publishLamps (ProcessData& data)
 {
 	if (data.outputParameterChanges == nullptr || data.numSamples <= 0)
 		return;
-	const bool forced = mLastLamp[0] < 0.0 || mLastLamp[1] < 0.0;
+	const bool forced = mLastLamp[0] < 0.0 || mLastLamp[1] < 0.0 || mLastLamp[2] < 0.0;
 	if (!forced && mSamplesSinceLamp < mSampleRate / 30.0)
 		return;
 
-	const ParamID ids[2] = { kEs1Live, kEs2Live };
+	const ParamID ids[3] = { kEs1Live, kEs2Live, kExtInMeter };
 	bool published = false;
-	for (int i = 0; i < 2; ++i)
+	for (int i = 0; i < 3; ++i)
 	{
-		const double v = mBypass ? 0.0 : std::clamp (mDsp.envelope (i), 0.0, 1.0);
+		// The lamps: each envelope, 0..1. The meter: the needle, 0..1 = 0..2 VU units.
+		const double raw = (i < 2) ? mDsp.envelope (i) : mDsp.extMeter () / 2.0;
+		const double v = mBypass ? 0.0 : std::clamp (raw, 0.0, 1.0);
 		if (mLastLamp[i] >= 0.0 && std::fabs (v - mLastLamp[i]) < 2.0e-3)
 			continue;
 		int32 index = 0;

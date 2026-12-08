@@ -10,6 +10,7 @@
 //              its default, scroll wheel
 //   Button     ES.1 MANUAL's HOLD (latching) and TRIG (momentary)
 //   Lamp       an ES's red LED, its brightness the envelope
+//   VuMeter    EXT IN's lit-needle VU meter
 //   PatchBay   the patch panel: jacks, cables, and dragging them
 //   TextLine   one line of lettering that changes (the readout)
 //   PresetDisplay  the preset window in the header
@@ -140,6 +141,28 @@ public:
 
 private:
 	double mLevel = 0.0;
+};
+
+//------------------------------------------------------------------------
+/** An old-style VU meter: a backlit cream face, a scale from -20 to +3 VU
+    spaced as a real movement spaces it (deflection in proportion to the
+    voltage), a red zone past 0 and a black needle. The processor sends
+    the needle 30 times a second with VU ballistics already applied; a
+    60 Hz timer here glides between those so the needle moves smoothly. */
+class VuMeter : public VSTGUI::CView
+{
+public:
+	explicit VuMeter (const VSTGUI::CRect& size);
+	~VuMeter () override;
+	/** 0..1 = 0..2 VU units (1 = 0 VU), as kExtInMeter carries it. */
+	void setLevel (double normalized);
+	void draw (VSTGUI::CDrawContext* context) override;
+
+private:
+	double mTarget = 0.0;   // VU units
+	double mShown = 0.0;
+	bool mFirst = true;
+	VSTGUI::SharedPointer<VSTGUI::CVSTGUITimer> mTimer;
 };
 
 //------------------------------------------------------------------------

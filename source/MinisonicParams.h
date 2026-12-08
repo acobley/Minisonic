@@ -278,6 +278,12 @@ enum Param : ParamID
 	    before changes. */
 	kQuality,
 
+	/** EXT IN LEVEL (Andy, 8 Dec 2026): the side-chain input's trim, from
+	    Off (the bottom of the travel, -48 dB) to +6 dB. 0 dB by default:
+	    nothing made before changes. Like QUALITY, a plug-in setting that a
+	    factory preset leaves alone. */
+	kExtInLevel,
+
 	kNumParams,
 
 	/** Standard VST3 bypass. 1000, FAR PAST THE END OF THE TABLE: kParams
@@ -289,7 +295,11 @@ enum Param : ParamID
 	    process() is silently dropped by the host's connection proxy;
 	    outputParameterChanges is the route that arrives. */
 	kEs1Live = 1001,
-	kEs2Live = 1002
+	kEs2Live = 1002,
+
+	/** READ-ONLY OUTPUT for the EXT IN VU meter: the needle's position,
+	    0..1 = 0..2 x the 0 VU level (see MinisonicDsp::extMeter). */
+	kExtInMeter = 1004   // 1003 is kProgram (MinisonicPresets.h)
 };
 
 constexpr int kParamCount = static_cast<int> (kNumParams);
@@ -404,7 +414,10 @@ inline bool isTableParam (ParamID id) { return id < static_cast<ParamID> (kNumPa
 
 /** A setting of the plug-in, not of the patch: a factory preset leaves it
     as it is (QUALITY: choosing a sound does not change the CPU it costs). */
-inline bool isGlobalSetting (ParamID id) { return id == kQuality; }
+/** EXT IN LEVEL at or below this is Off (silence), not -48 dB. */
+constexpr double kExtInOffDb = -47.95;
+
+inline bool isGlobalSetting (ParamID id) { return id == kQuality || id == kExtInLevel; }
 
 /** THE ONLY PLACE kParams IS INDEXED. Anything outside the table gets
     entry 0 rather than a read off the end. */

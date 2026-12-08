@@ -21,6 +21,7 @@ namespace Minisonic {
 /** The program-change parameter (not in the table, not saved as a value:
     the index is appended to the state). */
 constexpr ParamID kProgram = 1003;
+static_assert (kProgram != kEs1Live && kProgram != kEs2Live && kProgram != kExtInMeter && kProgram != kBypass, "kProgram must not share an id");
 
 int factoryPresetCount ();
 const char* factoryPresetName (int index);

@@ -136,6 +136,9 @@ const ParamDef kParams[kNumParams] = {
 
 	// QUALITY: LOW (as it was) or HIGH (4x oversampled). LOW by default.
 	{kQuality,       "Quality",            "",    ParamType::Bool,  0.,     1.,      0.,      0.,      1.,     1},
+
+	// EXT IN LEVEL: Off (-48) to +6 dB, 0 dB by default.
+	{kExtInLevel,    "Ext In Level",       "dB",  ParamType::Float, -48.,   6.,      0.,      -48.,    6.,     0},
 };
 
 //------------------------------------------------------------------------

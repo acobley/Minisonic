@@ -255,3 +255,24 @@ ES (scratch: denorm.cpp).
   1e-30 go out as 0. No audible change (all tests unchanged), cost nil.
 - No CPU penalty measured on arm64 (it has none); silence costs the same
   as sound. testDenormals covers the guard and the no-FTZ tails.
+
+## EXT IN LEVEL and VU meter (8 Dec 2026)
+
+Andy: a section below the keyboard with an EXT IN level (up to +6 dB) and
+an old lit-needle VU meter. KEYBOARD box shortened to 120..280 (knobs
+moved up); new EXT IN box 50..200 x 295..410 with the meter (kVuMeter)
+and a LEV. knob.
+
+- kExtInLevel (id 61): -48 dB (shown "Off", silence) to +6 dB, default 0 dB
+  (exactly unity, so old projects are bit-identical). Applied to EXT IN at
+  the host rate before anything else, smoothed 10 ms. A global setting
+  like QUALITY: factory presets leave it alone.
+- The meter reads EXT IN after the level. MinisonicDsp::extMeter(): full-
+  wave rectifier scaled to RMS into a second-order needle (13.2 rad/s,
+  damping 0.8: 99 % in 300 ms, 1.5 % overshoot, IEC 60268-17), end stops
+  at 0 and 2. 0 VU = a -18 dBFS sine (peak).
+- kExtInMeter = 1004 (NOT 1003: that is kProgram; a static_assert in
+  MinisonicPresets.h now guards it), hidden read-only output parameter,
+  0..1 = 0..2 VU units, published with the lamps at 30 Hz.
+- Panel::VuMeter: deflection linear in voltage (+3 VU full scale), as a
+  real movement; a 60 Hz CVSTGUITimer glides between the 30 Hz updates.

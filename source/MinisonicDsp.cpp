@@ -17,6 +17,16 @@ namespace {
     level is not a click, short enough that a dial feels connected. */
 constexpr double kSmoothSeconds = 0.010;
 
+/** THE VU METER (IEC 60268-17): a needle that, from rest, reaches 99 % of
+    a step in 300 ms and overshoots by about 1.5 % - a second-order
+    movement, damping 0.8 at 13.2 rad/s - driven by the full-wave rectified
+    signal. 0 VU is a sine at -18 dBFS peak; the rectifier's average is
+    scaled so a sine reads its RMS. */
+constexpr double kVuOmega = 13.2;
+constexpr double kVuDamping = 0.8;
+constexpr double kVuZeroRms = 0.12589254117941673 / 1.4142135623730951;   // -18 dBFS sine
+constexpr double kVuRectifierToRms = 3.14159265358979323846 / (2.0 * 1.4142135623730951);
+
 
 /** The highest frequency an oscillator or the filter is allowed to reach,
     as a fraction of the sample rate. Past it the polyBLEP correction and
@@ -275,6 +285,7 @@ void MinisonicDsp::setSampleRate (double sampleRate)
 void MinisonicDsp::applyRate ()
 {
 	mSampleRate = mHostRate * mOs;
+	mHostSmoothCoeff = 1.0 - std::exp (-1.0 / (kSmoothSeconds * mHostRate));
 	mSmoothCoeff = 1.0 - std::exp (-1.0 / (kSmoothSeconds * mSampleRate));
 	mDriftSmoothCoeff = 1.0 - std::exp (-1.0 / (kWanderSmoothSeconds * mSampleRate));
 	mCouplingR = std::exp (-2.0 * 3.14159265358979323846 * kCouplingHz / mSampleRate);
@@ -345,8 +356,9 @@ void MinisonicDsp::reset ()
 	                     &mOscSig[0], &mOscSig[1], &mSyncLev, &mNoiseLevel, &mNoiseModel, &mNoiseColour[0], &mNoiseColour[1], &mNoiseColour[2],
 	                     &mRingLevel, &mRingModel,
 	                     &mFilterFreqOct, &mFilterResp, &mFilterLevel, &mFilterModel, &mEnvPlus, &mEnvMinus,
-	                     &mEsLevel[0], &mEsLevel[1], &mEsModel[0], &mEsModel[1], &mPan[0], &mPan[1], &mOutGain })
+	                     &mEsLevel[0], &mEsLevel[1], &mEsModel[0], &mEsModel[1], &mPan[0], &mPan[1], &mOutGain, &mExtGain })
 		s->snap ();
+	mVuPos = mVuVel = 0.0;
 
 	// The two oscillators start a third of a cycle apart, so a patch with
 	// both at the same pitch does not begin phase-locked.
@@ -414,6 +426,9 @@ void MinisonicDsp::setParam (ParamID id, double v)
 	switch (id)
 	{
 		case kOutputLevel:  mOutGain.set (std::pow (10.0, v / 20.0)); break;
+		case kExtInLevel:   // Off at the bottom; exactly unity at 0 dB, so EXT IN is untouched by default
+			mExtGain.set (v <= kExtInOffDb ? 0.0 : (std::fabs (v) < 1e-6 ? 1.0 : std::pow (10.0, v / 20.0)));
+			break;
 		case kKbdPort:      mPortSec = v; updatePortCoeff (); break;
 		case kKbdTune:      mTune.set (v); break;
 		case kKbdSpan:      mSpan.set (v); break;
@@ -742,7 +757,18 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 
 	for (int i = 0; i < numSamples; ++i)
 	{
-		const double x = ext ? finite (static_cast<double> (ext[i])) : 0.0;
+		// EXT IN LEVEL, then the VU meter reads what the modules get.
+		const double x = ext ? finite (static_cast<double> (ext[i])) * mExtGain.step (mHostSmoothCoeff) : 0.0;
+		{
+			const double dt = 1.0 / mHostRate;
+			const double drive = std::fabs (x) * kVuRectifierToRms / kVuZeroRms;
+			const double accel = kVuOmega * kVuOmega * (drive - mVuPos) - 2.0 * kVuDamping * kVuOmega * mVuVel;
+			mVuVel += accel * dt;
+			mVuPos += mVuVel * dt;
+			// The movement's end stops, a little past the scale's ends.
+			if (mVuPos < 0.0) { mVuPos = 0.0; mVuVel = std::max (0.0, mVuVel); }
+			if (mVuPos > 2.0) { mVuPos = 2.0; mVuVel = std::min (0.0, mVuVel); }
+		}
 
 		// NOISE, made at the host's rate in both qualities, so it fills the
 		// same band at the same level. MODERN: uniform white, the stream it
@@ -786,6 +812,8 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 	for (double& v : mLadder.v)
 		flush (v);
 	flush (mLadder.u);
+	flush (mVuPos);
+	flush (mVuVel);
 	if (mOs > 1)
 	{
 		// Likewise under the processor's FTZ: the resamplers ring

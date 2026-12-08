@@ -107,6 +107,11 @@ public:
 	    it EXT IN reads 0. */
 	void render (float* left, float* right, int numSamples, const float* ext = nullptr);
 
+	/** The EXT IN VU meter's needle: the signal after EXT IN LEVEL, with a
+	    VU meter's ballistics (300 ms to 99 %, 1.5 % overshoot), in VU
+	    units: 1.0 = 0 VU = a -18 dBFS sine (peak), the usual alignment. */
+	double extMeter () const { return mVuPos; }
+
 	/** ES1 / ES2's envelope right now, 0..1 - for the lamps. */
 	double envelope (int es) const { return (es == 0) ? mEs[0].eg : mEs[1].eg; }
 
@@ -209,6 +214,11 @@ private:
 	void tick (double extIn, double whiteIn, double gaussIn, double& outL, double& outR);
 	double mCouplingR = 0.0;   // the coupling capacitor's pole, per sample
 	double mSmoothCoeff = 0.0;
+
+	// ---- EXT IN LEVEL and its VU meter, at the host's rate ----
+	Smoothed mExtGain { 1.0, 1.0 };   // unity until EXT IN LEVEL says otherwise
+	double mHostSmoothCoeff = 0.0;
+	double mVuPos = 0.0, mVuVel = 0.0;   // the needle: position (VU units) and speed
 
 	// ---- the patch: source jack for each receiving jack ----
 	int mSource[kNumJacks] = {};

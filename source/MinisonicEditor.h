@@ -74,6 +74,7 @@ private:
 	std::map<Steinberg::Vst::ParamID, VSTGUI::CControl*> mControls;
 	Panel::PatchBay* mPatchBay = nullptr;
 	Panel::Lamp*     mLamps[2] = { nullptr, nullptr };
+	Panel::VuMeter*  mVu = nullptr;
 	Panel::TextLine* mReadout = nullptr;
 	Panel::PresetDisplay* mPreset = nullptr;
 	Panel::LogoButton* mLogo = nullptr;

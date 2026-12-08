@@ -54,6 +54,8 @@ public:
 			std::snprintf (text, sizeof (text), "%s", enumName (mDef.id, static_cast<int> (mDef.toInternal (normalized))));
 		else if (mDef.id == kKbdPort && !portamentoOn (mDef.toInternal (normalized)))
 			std::snprintf (text, sizeof (text), "Off");
+		else if (mDef.id == kExtInLevel && plain <= kExtInOffDb)
+			std::snprintf (text, sizeof (text), "Off");
 		else if (std::strcmp (mDef.units, "Hz") == 0)
 			std::snprintf (text, sizeof (text), plain >= 1000.0 ? "%.2f k" : (plain < 100.0 ? "%.2f" : "%.1f"),
 			               plain >= 1000.0 ? plain / 1000.0 : plain);
@@ -89,7 +91,7 @@ public:
 				}
 			return false;
 		}
-		if (mDef.id == kKbdPort && (std::strcmp (text, "Off") == 0 || std::strcmp (text, "off") == 0))
+		if ((mDef.id == kKbdPort || mDef.id == kExtInLevel) && (std::strcmp (text, "Off") == 0 || std::strcmp (text, "off") == 0))
 		{
 			normalized = 0.0;
 			return true;
@@ -156,6 +158,8 @@ tresult PLUGIN_API MinisonicController::initialize (FUnknown* context)
 	                         ParameterInfo::kIsReadOnly | ParameterInfo::kIsHidden, kEs1Live);
 	parameters.addParameter (STR16 ("ES2 Lamp"), STR16 (""), 0, 0.0,
 	                         ParameterInfo::kIsReadOnly | ParameterInfo::kIsHidden, kEs2Live);
+	parameters.addParameter (STR16 ("Ext In Meter"), STR16 (""), 0, 0.0,
+	                         ParameterInfo::kIsReadOnly | ParameterInfo::kIsHidden, kExtInMeter);
 
 	// THE FACTORY PRESETS. The root unit names the program list and the
 	// program-change parameter lives in the root unit: the pairing

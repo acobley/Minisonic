@@ -202,6 +202,9 @@ void MinisonicEditor::buildViews (CFrame* target)
 		mLamps[l.es]->setLevel (normalizedOf (l.es == 0 ? kEs1Live : kEs2Live));
 		target->addView (mLamps[l.es]);
 	}
+	mVu = new Panel::VuMeter (toCRect (Layout::kVuMeter));
+	mVu->setLevel (normalizedOf (kExtInMeter));
+	target->addView (mVu);
 	mReadout = new Panel::TextLine (CRect (Layout::kPlate.left + 12, Layout::kEditorHeight - 22, 700, Layout::kEditorHeight - 4),
 	                                kReadoutStyle, kReadoutInk);
 	target->addView (mReadout);
@@ -241,6 +244,7 @@ void PLUGIN_API MinisonicEditor::close ()
 	mControls.clear ();
 	mPatchBay = nullptr;
 	mLamps[0] = mLamps[1] = nullptr;
+	mVu = nullptr;
 	mReadout = nullptr;
 	if (frame)
 	{
@@ -352,6 +356,12 @@ void MinisonicEditor::updateControl (ParamID tag, ParamValue normalized)
 {
 	// Every pointer below is null when no views exist (close() clears
 	// them), so no frame check is needed.
+	if (tag == kExtInMeter)
+	{
+		if (mVu)
+			mVu->setLevel (normalized);
+		return;
+	}
 	if (tag == kEs1Live || tag == kEs2Live)
 	{
 		if (auto* lamp = mLamps[tag == kEs1Live ? 0 : 1])

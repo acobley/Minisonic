@@ -94,7 +94,7 @@ private:
 	    what getState writes. Initialised from the table's defaults. */
 	double mNormalized[kNumParams] = {};
 
-	double mLastLamp[2] = { -1.0, -1.0 };
+	double mLastLamp[3] = { -1.0, -1.0, -1.0 };   // ES1, ES2, the EXT IN meter
 	double mSamplesSinceLamp = 0.0;
 
 	/** The 32-bit scratch the DSP renders into, sized in setupProcessing

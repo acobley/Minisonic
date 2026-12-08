@@ -730,6 +730,200 @@ void Lamp::draw (CDrawContext* context)
 }
 
 //------------------------------------------------------------------------
+// VuMeter
+//------------------------------------------------------------------------
+namespace {
+
+/** Where on the scale a reading in VU units sits, 0..1: a moving-coil
+    meter deflects in proportion to the voltage, and +3 VU is full scale. */
+double vuDeflection (double vuUnits) { return vuUnits / 1.4125375446227544; }
+
+/** The needle's angle, radians clockwise from straight up. */
+double vuAngle (double deflection) { return (-40.0 + 80.0 * deflection) * kPi / 180.0; }
+
+double deflectionOfDb (double db) { return vuDeflection (std::pow (10.0, db / 20.0)); }
+
+} // anonymous namespace
+
+VuMeter::VuMeter (const CRect& size)
+: CView (size)
+{
+	setMouseEnabled (false);
+	mTimer = makeOwned<CVSTGUITimer> ([this] (CVSTGUITimer*) {
+		const double next = mShown + (mTarget - mShown) * 0.5;
+		if (std::fabs (next - mShown) > 1e-4)
+		{
+			mShown = next;
+			invalid ();
+		}
+		else if (mShown != mTarget)
+			mShown = mTarget;
+	}, 16, true);
+}
+
+VuMeter::~VuMeter ()
+{
+	if (mTimer)
+		mTimer->stop ();
+}
+
+void VuMeter::setLevel (double normalized)
+{
+	mTarget = 2.0 * std::clamp (normalized, 0.0, 1.0);
+	if (mFirst)   // the editor opening: show where the needle is now
+	{
+		mFirst = false;
+		mShown = mTarget;
+		invalid ();
+	}
+}
+
+void VuMeter::draw (CDrawContext* context)
+{
+	context->setDrawMode (kAntiAliasing);
+	const CRect v = getViewSize ();
+
+	// The bezel: a dark moulding with a soft edge.
+	{
+		auto path = owned (context->createGraphicsPath ());
+		auto gradient = owned (CGradient::create (0.0, 1.0, CColor (70, 70, 72, 255), CColor (18, 18, 20, 255)));
+		if (path && gradient)
+		{
+			path->addRoundRect (v, 5.0);
+			context->fillLinearGradient (path, *gradient, CPoint (v.left, v.top), CPoint (v.left, v.bottom));
+		}
+	}
+
+	// The face, lit from behind: warm cream, brightest low in the middle
+	// where the lamps sit, falling off to amber at the corners.
+	CRect face (v.left + 4.0, v.top + 4.0, v.right - 4.0, v.bottom - 4.0);
+	{
+		auto path = owned (context->createGraphicsPath ());
+		auto gradient = owned (CGradient::create (0.0, 1.0, CColor (255, 244, 205, 255), CColor (196, 140, 62, 255)));
+		if (path && gradient)
+		{
+			path->addRoundRect (face, 2.5);
+			const CPoint glow ((face.left + face.right) / 2.0, face.bottom - face.getHeight () * 0.30);
+			context->fillRadialGradient (path, *gradient, glow, face.getWidth () * 0.75);
+		}
+	}
+
+	// Everything on the face is clipped to it.
+	CRect oldClip;
+	context->getClipRect (oldClip);
+	CRect clip = face;
+	clip.bound (oldClip);
+	context->setClipRect (clip);
+
+	const CPoint pivot ((face.left + face.right) / 2.0, face.top + face.getHeight () * 0.90);   // under the cover
+	const double rScale = face.getHeight () * 0.63;   // the scale's arc
+	const CColor ink (34, 28, 20, 255);
+	const CColor red (196, 30, 22, 255);
+
+	auto arc = [&] (double fromDeflection, double toDeflection, double radius, const CColor& colour, double width) {
+		auto path = owned (context->createGraphicsPath ());
+		if (!path)
+			return;
+		const int steps = 24;
+		for (int k = 0; k <= steps; ++k)
+		{
+			const double d = fromDeflection + (toDeflection - fromDeflection) * k / steps;
+			const CPoint p = polar (pivot, radius, vuAngle (d));
+			if (k == 0)
+				path->beginSubpath (p);
+			else
+				path->addLine (p);
+		}
+		context->setFrameColor (colour);
+		context->setLineWidth (width);
+		context->setLineStyle (CLineStyle (CLineStyle::kLineCapButt, CLineStyle::kLineJoinRound));
+		context->drawGraphicsPath (path, CDrawContext::kPathStroked);
+	};
+
+	// The scale: a thin black arc to 0 VU, a thick red band past it.
+	const double d20 = deflectionOfDb (-20.0), d0 = deflectionOfDb (0.0);
+	arc (d20, d0, rScale, ink, 0.9);
+	arc (d0, 1.0, rScale + 1.6, red, 3.2);
+	arc (d0, 1.0, rScale, red, 0.9);
+
+	// The marks, long where they are numbered.
+	const Lettering::Style numbers { 4.2, Lettering::kRegular };
+	struct Mark { double db; const char* text; };
+	const Mark marks[] = { { -20, "20" }, { -10, "10" }, { -7, "7" }, { -5, "5" }, { -3, "3" }, { -2, "" }, { -1, "" },
+	                       { 0, "0" }, { 1, "" }, { 2, "" }, { 3, "3" } };
+	context->setLineStyle (CLineStyle (CLineStyle::kLineCapButt, CLineStyle::kLineJoinMiter));
+	for (const auto& m : marks)
+	{
+		const double a = vuAngle (deflectionOfDb (m.db));
+		const bool major = m.text[0] != 0;
+		const CColor& c = (m.db > 0.0) ? red : ink;
+		context->setFrameColor (c);
+		context->setLineWidth (major ? 1.0 : 0.7);
+		context->drawLine (polar (pivot, rScale, a), polar (pivot, rScale + (major ? 5.0 : 3.5), a));
+		if (major)
+		{
+			const CPoint at = polar (pivot, rScale + 8.5, a);
+			drawLettering (context, m.text, numbers, c, at.x, at.y);
+		}
+	}
+	// The signs, as a real face has them: - under the left end, + under the right.
+	{
+		const CPoint minus = polar (pivot, rScale - 6.0, vuAngle (d20));
+		const CPoint plus = polar (pivot, rScale - 6.0, vuAngle (1.0));
+		drawLettering (context, "-", numbers, ink, minus.x + 2.0, minus.y);
+		drawLettering (context, "+", numbers, red, plus.x - 2.0, plus.y);
+	}
+	drawLettering (context, "VU", Lettering::Style { 5.6, Lettering::kBold }, ink,
+	               (face.left + face.right) / 2.0, face.bottom - face.getHeight () * 0.34);
+
+	// The needle, from under the cover to just past the scale.
+	{
+		const double d = std::clamp (vuDeflection (mShown), -0.04, 1.06);
+		const double a = vuAngle (d);
+		const CPoint tip = polar (pivot, rScale + 5.0, a);
+		const CPoint root = polar (pivot, face.getHeight () * 0.06, a);
+		context->setLineStyle (roundLine ());
+		context->setFrameColor (CColor (0, 0, 0, 50));
+		context->setLineWidth (1.6);
+		context->drawLine (CPoint (root.x + 1.2, root.y + 1.0), CPoint (tip.x + 1.2, tip.y + 1.0));   // its shadow on the face
+		context->setFrameColor (CColor (20, 16, 14, 255));
+		context->setLineWidth (1.1);
+		context->drawLine (root, tip);
+	}
+
+	// The cover over the pivot: a dark strip along the bottom of the face.
+	{
+		const CRect cover (face.left, face.bottom - face.getHeight () * 0.17, face.right, face.bottom);
+		auto path = owned (context->createGraphicsPath ());
+		auto gradient = owned (CGradient::create (0.0, 1.0, CColor (58, 54, 50, 255), CColor (20, 19, 18, 255)));
+		if (path && gradient)
+		{
+			path->addRect (cover);
+			context->fillLinearGradient (path, *gradient, CPoint (cover.left, cover.top), CPoint (cover.left, cover.bottom));
+		}
+	}
+
+	// The glass: a faint sheen across the top.
+	{
+		auto path = owned (context->createGraphicsPath ());
+		auto gradient = owned (CGradient::create (0.0, 1.0, CColor (255, 255, 255, 70), CColor (255, 255, 255, 0)));
+		if (path && gradient)
+		{
+			path->addRect (CRect (face.left, face.top, face.right, face.top + face.getHeight () * 0.45));
+			context->fillLinearGradient (path, *gradient, CPoint (face.left, face.top), CPoint (face.left, face.top + face.getHeight () * 0.45));
+		}
+	}
+	context->setClipRect (oldClip);
+
+	// A thin inner edge where the bezel meets the glass.
+	context->setFrameColor (CColor (0, 0, 0, 200));
+	context->setLineWidth (1.0);
+	context->setLineStyle (CLineStyle (CLineStyle::kLineCapSquare, CLineStyle::kLineJoinMiter));
+	context->drawRect (face, kDrawStroked);
+	setDirty (false);
+}
+
+//------------------------------------------------------------------------
 // TextLine
 //------------------------------------------------------------------------
 TextLine::TextLine (const CRect& size, const Lettering::Style& style, const CColor& colour)
