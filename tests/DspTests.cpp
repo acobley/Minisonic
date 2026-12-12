@@ -1485,6 +1485,101 @@ void testDenormals ()
 	check (presets, "no FTZ: every preset in HIGH, released and left 30 s, puts out no denormals");
 }
 
+/** Andy's test rig, 11 Dec 2026: its three findings, kept fixed. */
+void testTestRigFindings ()
+{
+	std::printf ("\n-- the test rig's findings (11 Dec 2026)\n");
+	constexpr double sr = 44100.0;
+
+	auto defaults = [] (MinisonicDsp& dsp, bool high) {
+		for (int p = 0; p < kNumParams; ++p)
+			dsp.setParam (static_cast<ParamID> (p), kParams[p].toInternal (kParams[p].defaultNormalized ()));
+		dsp.setParam (kQuality, high ? 1.0 : 0.0);
+		dsp.reset ();
+	};
+
+	// 1. NaN/Inf: +E patched back into ENV's own input with LEVEL above 1
+	//    is a loop gain above 1. It must stay bounded and finite.
+	{
+		MinisonicDsp dsp;
+		dsp.setSampleRate (sr);
+		defaults (dsp, false);
+		setPlain (dsp, kEnvPlus, paramDef (kEnvPlus).plainMax);
+		setPlain (dsp, kEnvMinus, paramDef (kEnvMinus).plainMax);
+		dsp.setPatch (kJackEnvIn1, kJackKbdTrig1);
+		dsp.setPatch (kJackMultIn, kJackEnvPlus);
+		dsp.setPatch (kJackEnvIn2, kJackMultOut1);
+		dsp.setPatch (kJackSumIn1, kJackEnvMinus2);
+		dsp.reset ();
+		dsp.noteOn (60);
+		bool finiteOut = true;
+		double envMax = 0.0;
+		renderProbe (dsp, static_cast<int> (sr), [&] (float l, float r) {
+			finiteOut = finiteOut && std::isfinite (l) && std::isfinite (r);
+			envMax = std::max ({ envMax, std::fabs (dsp.jackValue (kJackEnvPlus)), std::fabs (dsp.jackValue (kJackEnvMinus)) });
+		});
+		std::printf ("      ENV fed back into itself at full LEVEL: |E| peaks at %.2f\n", envMax);
+		check (finiteOut && envMax <= 16.0, "ENV feedback loop with gain above 1 stays finite, +E/-E clamped at 16");
+	}
+
+	// The default patch, one note, the level of one frequency relative
+	// to the note's own (Hann window, single-bin DFT).
+	auto relDb = [&] (bool high, int note, double probeHz) {
+		MinisonicDsp dsp;
+		dsp.setSampleRate (sr);
+		defaults (dsp, high);
+		dsp.noteOn (note);
+		const int skip = 8192, n = 32768;
+		std::vector<float> l (skip + n), r (skip + n);
+		dsp.render (l.data (), r.data (), skip + n);
+		auto bin = [&] (double hz) {
+			double re = 0.0, im = 0.0;
+			for (int i = 0; i < n; ++i)
+			{
+				const double w = 0.5 - 0.5 * std::cos (2.0 * kPi * i / n);
+				const double x = (l[skip + i] + r[skip + i]) * w;
+				re += x * std::cos (2.0 * kPi * hz * i / sr);
+				im -= x * std::sin (2.0 * kPi * hz * i / sr);
+			}
+			return re * re + im * im;
+		};
+		const double f0 = 440.0 * std::pow (2.0, (note - 69) / 12.0);
+		return 10.0 * std::log10 (bin (probeHz) / bin (f0));
+	};
+
+	// 2. LOW: the windowed-sinc BLEP. C8's 6th harmonic folds to 18984 Hz
+	//    (-24.7 dBc with polyBLEP, the rig's first report).
+	const double c8 = 440.0 * std::pow (2.0, 39.0 / 12.0);
+	const double lowAlias = relDb (false, 108, sr - 6.0 * c8);
+	std::printf ("      LOW, C8 at 44.1 kHz: alias at %.0f Hz %.1f dBc\n", sr - 6.0 * c8, lowAlias);
+	check (lowAlias < -34.0, "LOW: C8's folded 6th harmonic at least 34 dB down (was -24.7)");
+
+	// 3. HIGH: the guard low-pass before the last half-band. C#7's 10th
+	//    harmonic, just above Nyquist, folded to 21926 Hz at -32 dBc.
+	//    (Also catches the down-sampler's calls running out of order.)
+	const double cs7 = 440.0 * std::pow (2.0, 28.0 / 12.0);
+	const double highAlias = relDb (true, 97, sr - 10.0 * cs7);
+	const double highC8 = relDb (true, 108, sr - 6.0 * c8);
+	std::printf ("      HIGH, C#7: alias at %.0f Hz %.1f dBc; C8 at %.0f Hz %.1f dBc\n", sr - 10.0 * cs7, highAlias, sr - 6.0 * c8, highC8);
+	check (highAlias < -60.0 && highC8 < -60.0, "HIGH: no alias above -60 dBc next to Nyquist or from C8 (was -32)");
+
+	// The guard itself: flat to 0.44 of the host rate, 80 dB down from its Nyquist.
+	auto guardDb = [] (double fracOfHost) {
+		HalfBand::GuardLowpass g;
+		const double f = fracOfHost / 2.0;   // it runs at 2x
+		double sumSq = 0.0;   // RMS, not the sampled peak, which misses the crest
+		for (int i = 0; i < 40000; ++i)
+		{
+			const double y = g.process (std::sin (2.0 * kPi * f * i));
+			if (i >= 20000) sumSq += y * y;
+		}
+		return 10.0 * std::log10 (2.0 * sumSq / 20000.0);
+	};
+	const double pass = guardDb (0.40), stop = guardDb (0.5);
+	std::printf ("      guard low-pass: %.2f dB at 0.40 fs, %.1f dB at Nyquist\n", pass, stop);
+	check (std::fabs (pass) < 0.1 && stop < -78.0, "guard low-pass flat in the pass band, 78 dB down at Nyquist");
+}
+
 int main ()
 {
 	testParamTable ();
@@ -1507,6 +1602,7 @@ int main ()
 	testQuality ();
 	testDenormals ();
 	testExtInLevel ();
+	testTestRigFindings ();
 	testHeaderAndAbout ();
 	std::printf ("\n%s: %d failure(s)\n", gFailures ? "FAILED" : "ALL PASSED", gFailures);
 	return gFailures;

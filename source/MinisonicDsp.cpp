@@ -200,6 +200,70 @@ inline double polyBlep (double t, double dt)
 	return 0.0;
 }
 
+/** LOW QUALITY's band-limited step: a windowed-sinc BLEP reaching
+    kBlepHalf samples either side of the saw's reset (polyBLEP reaches
+    one), Blackman window, cut off at 0.40 of the sample rate. Measured
+    (Andy's test rig case, default patch, C8 at 44.1 kHz): worst alias
+    -37.6 dBc instead of polyBLEP's -24.7, with the top end as bright as
+    before (within 1 dB to 13 kHz). The samples before a reset are
+    predicted from the phase and this sample's increment. Above
+    1 / (2 kBlepHalf) of the sample rate the windows of neighbouring
+    resets would overlap: polyBLEP there. HIGH QUALITY keeps polyBLEP (at
+    4x it is already clean, and its sync smoothing is built on it). */
+constexpr int kBlepHalf = 4;
+constexpr double kBlepCutoff = 0.40;   // of the sample rate
+constexpr int kBlepRes = 2048;       // table points per sample
+struct BlepTable
+{
+	double r[kBlepHalf * kBlepRes + 2];   // residual for x = 0 .. kBlepHalf samples AFTER the step
+	BlepTable ()
+	{
+		// h(x) = Blackman-windowed sinc, x in [-K, K]; S = its running
+		// integral normalised to 1; residual after the step = S - 1, and
+		// by symmetry before it = 1 - S(-x) ... = -(residual after)(-x).
+		const int n = 2 * kBlepHalf * kBlepRes;
+		static double h[2 * kBlepHalf * kBlepRes + 1];
+		double sum = 0.0;
+		for (int i = 0; i <= n; ++i)
+		{
+			const double x = (i - n / 2) / static_cast<double> (kBlepRes);
+			const double a = 2.0 * kBlepCutoff * x;
+			const double sinc = (a == 0.0) ? 1.0 : std::sin (kPi * a) / (kPi * a);
+			const double w = 0.42 + 0.5 * std::cos (kPi * x / kBlepHalf) + 0.08 * std::cos (2.0 * kPi * x / kBlepHalf);
+			h[i] = sinc * w;
+			sum += h[i];
+		}
+		double acc = 0.0;
+		for (int i = 0; i <= n; ++i)
+		{
+			acc += h[i] / sum;
+			if (i >= n / 2)
+				r[i - n / 2] = acc - 0.5 * h[i] / sum - 1.0;
+		}
+		r[kBlepHalf * kBlepRes + 1] = 0.0;
+	}
+	double after (double x) const   // x >= 0 samples after the step
+	{
+		if (x >= kBlepHalf) return 0.0;
+		const double f = x * kBlepRes;
+		const int i = static_cast<int> (f);
+		return r[i] + (r[i + 1] - r[i]) * (f - i);
+	}
+};
+inline double blepSinc (double t, double dt)
+{
+	static const BlepTable table;
+	// Faded into polyBLEP over the last fifth below the limit, so a note
+	// gliding up through it does not change character in one step.
+	const double use = std::min (1.0, std::max (0.0, (1.0 - dt * 2 * kBlepHalf) * 5.0));
+	if (use <= 0.0)
+		return polyBlep (t, dt);
+	// polyBLEP's sign: what is SUBTRACTED, for a fall of 2, is 2 x the
+	// residual after the reset and -2 x the mirrored residual before it.
+	const double sinc = 2.0 * table.after (t / dt) - 2.0 * table.after ((1.0 - t) / dt);
+	return (use >= 1.0) ? sinc : polyBlep (t, dt) + (sinc - polyBlep (t, dt)) * use;
+}
+
 inline double clampd (double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
 /** A NaN or infinity anywhere in a feedback patch would latch for ever;
@@ -752,6 +816,7 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 		{
 			mDown1[ch].clear ();
 			mDown2[ch].clear ();
+			mGuard[ch].clear ();
 		}
 	}
 
@@ -797,8 +862,16 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 			up (mNoiseUp1[1], mNoiseUp2[1], gauss, g);
 			for (int k = 0; k < 4; ++k)
 				tick (e[k], w[k], g[k], L[k], R[k]);
-			l = mDown1[0].process (mDown2[0].process (L[0], L[1]), mDown2[0].process (L[2], L[3]));
-			r = mDown1[1].process (mDown2[1].process (R[0], R[1]), mDown2[1].process (R[2], R[3]));
+			// Each stage-2 call in its own statement: C++ leaves the order
+			// of a function's arguments unspecified, and nested in one call
+			// GCC and MSVC run the second pair first, which wrecks the
+			// filter (the test rig's aliasing under HIGH on those builds).
+			const double l0 = mGuard[0].process (mDown2[0].process (L[0], L[1]));
+			const double l1 = mGuard[0].process (mDown2[0].process (L[2], L[3]));
+			const double r0 = mGuard[1].process (mDown2[1].process (R[0], R[1]));
+			const double r1 = mGuard[1].process (mDown2[1].process (R[2], R[3]));
+			l = mDown1[0].process (l0, l1);
+			r = mDown1[1].process (r0, r1);
 		}
 		left[i]  = toOutput (l);
 		right[i] = toOutput (r);
@@ -822,6 +895,7 @@ void MinisonicDsp::render (float* left, float* right, int numSamples, const floa
 		{
 			mDown1[ch].flushTiny ();
 			mDown2[ch].flushTiny ();
+			mGuard[ch].flushTiny ();
 			mNoiseUp1[ch].flushTiny ();
 			mNoiseUp2[ch].flushTiny ();
 		}
@@ -914,8 +988,12 @@ void MinisonicDsp::tick (double extIn, double whiteIn, double gaussIn, double& o
 		// -E (x -E LEV, inverted), each on two jacks.
 		{
 			const double in = readInput (kJackEnvIn1) + readInput (kJackEnvIn2);
-			mJack[kJackEnvPlus]  = mJack[kJackEnvPlus2]  = in * mEnvPlus.step (c);
-			mJack[kJackEnvMinus] = mJack[kJackEnvMinus2] = -in * mEnvMinus.step (c);
+			// Clamped at +-16 like SUM OUT: +E or -E patched back into ENV's
+			// own input (directly or through MULT) with a LEVEL above 1 is a
+			// loop gain above 1, which otherwise grows to infinity in
+			// microseconds (the test rig's NaN/Inf failure, random params).
+			mJack[kJackEnvPlus]  = mJack[kJackEnvPlus2]  = clampd (in * mEnvPlus.step (c), -16.0, 16.0);
+			mJack[kJackEnvMinus] = mJack[kJackEnvMinus2] = clampd (-in * mEnvMinus.step (c), -16.0, 16.0);
 		}
 
 		//---- DRIFT -----------------------------------------------------
@@ -1030,7 +1108,7 @@ void MinisonicDsp::tick (double extIn, double whiteIn, double gaussIn, double& o
 			}
 
 			const double t = osc.phase;
-			double blep = polyBlep (t, dt);
+			double blep = (mOs == 1) ? blepSinc (t, dt) : polyBlep (t, dt);
 			if (osc.skipPostBlep && t < dt)
 				blep = 0.0;   // just reset by sync: its jump is already smoothed
 			if (osc.syncReset && t > 1.0 - dt && t + osc.resetFrac * dt < 1.0)

@@ -210,6 +210,7 @@ private:
 	HalfBand::Upsampler2x<6> mNoiseUp2[2];
 	HalfBand::Downsampler2x<12> mDown1[2];
 	HalfBand::Downsampler2x<6> mDown2[2];
+	HalfBand::GuardLowpass mGuard[2];   // between them: see HalfBand.h
 	void applyRate ();
 	void tick (double extIn, double whiteIn, double gaussIn, double& outL, double& outR);
 	double mCouplingR = 0.0;   // the coupling capacitor's pole, per sample

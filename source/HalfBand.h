@@ -151,6 +151,56 @@ struct Downsampler2x
 };
 
 
+/** The GUARD before the last half-band stage (Andy's test rig, 11 Dec
+    2026). A half-band filter is only 6 dB down at its own Nyquist, so
+    whatever the 4x engine makes just above the host's Nyquist (up to the
+    end of the transition band) folds back to just below it: the rig found
+    spurs at 21.9 kHz, -32 dBc, on C#7 at 44.1 kHz. This 10th-order
+    elliptic low-pass, run at 2x, passes to 0.44 of the host rate (19.4
+    kHz at 44.1, 42 kHz at 96; 0.05 dB ripple) and is 80 dB down from the
+    host's Nyquist on, so nothing reaches the fold. Its coefficients are
+    relative to the rate it runs at, so they serve every host rate.
+    About two host samples of extra delay in the audio band. */
+struct GuardLowpass
+{
+	static constexpr int kSections = 5;
+	// b0, b1, b2, a1, a2 per section (scipy.signal.ellip (10, 0.05, 80, 0.22, fs = 1))
+	static constexpr double kSos[kSections][5] = {
+		{ 0.0054618366010213224, 0.0099966496113718453, 0.0054618366010213224, -0.95979067674876006, 0.27744840526638176 },
+		{ 1.0, 1.0036671911172448, 1.0, -0.75927664915358772, 0.47407591554598116 },
+		{ 1.0, 0.38771632231853503, 1.0, -0.53764448552286237, 0.69674681901945934 },
+		{ 1.0, 0.089549565975177048, 1.0, -0.39515236062722181, 0.85473606510450284 },
+		{ 1.0, -0.02490396394053385, 1.0, -0.33609484251110011, 0.95734303615904215 },
+	};
+	double z1[kSections] = {}, z2[kSections] = {};
+	void clear ()
+	{
+		for (int i = 0; i < kSections; ++i)
+			z1[i] = z2[i] = 0.0;
+	}
+	void flushTiny ()
+	{
+		for (int i = 0; i < kSections; ++i)
+		{
+			if (std::fabs (z1[i]) < 1e-30) z1[i] = 0.0;
+			if (std::fabs (z2[i]) < 1e-30) z2[i] = 0.0;
+		}
+	}
+	/** Transposed direct form II, section by section. */
+	double process (double x)
+	{
+		for (int i = 0; i < kSections; ++i)
+		{
+			const double* c = kSos[i];
+			const double y = c[0] * x + z1[i];
+			z1[i] = c[1] * x - c[3] * y + z2[i];
+			z2[i] = c[2] * x - c[4] * y;
+			x = y;
+		}
+		return x;
+	}
+};
+
 /** A LINEAR-PHASE half-band upsampler (windowed-sinc FIR, Kaiser): for
     EXT IN, whose waveform the nonlinear modules (ring, filter drive) must
     see unchanged - the IIR's phase shift near the top alters what they
