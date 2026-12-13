@@ -108,6 +108,27 @@ anywhere else to unplug. Only the jacks a cable can legally go to light up.
 One cable per input: to feed two inputs, use the MULT. Cables are saved with
 your project, and a host that undoes parameter changes undoes cables too.
 
+## Using EXT IN in REAPER
+
+EXT IN reads Minisonic's side-chain input, a stereo bus called **Ext In**
+(a mono feed works too). To put a track through it in REAPER:
+
+1. Put Minisonic on a track. In that track's **Route** window, set
+   **Track channels** to 4.
+2. On the track whose audio you want to process, open **Route** and add a
+   send to the Minisonic track, with its destination set to **3/4**, not 1/2.
+3. In Minisonic's FX window, open the pin connector (the button showing the
+   plug-in's in and out counts). Ext In left and right should be on track
+   channels 3 and 4; REAPER usually maps them there, but if they are on 1
+   and 2, either move them or send to 1/2 instead.
+4. Load the **Ext Filter** preset. It patches EXT IN through the filter into
+   ES/VCA 1 with **HOLD** on, so no MIDI note is needed. Play the source
+   track and the VU meter beside EXT IN's **LEV.** knob should move.
+
+If you hear nothing, check that LEV. is not at Off (it starts at 0 dB). If
+you hear the source unfiltered as well, turn off the **Master send** in the
+source track's Route window.
+
 ## Things that will look like bugs and are not
 
 * **It is monophonic.** Last note wins, and playing legato does not
@@ -117,8 +138,9 @@ your project, and a host that undoes parameter changes undoes cables too.
   playing the default patch, not Classic Bass; the `*` means the sound
   differs from the preset named.
 * **EXT IN is silent until your host sends it something.** It is a
-  side-chain input, so route a track to Minisonic's side-chain in your host.
-  Ext Filter, and the VU meter, need it too.
+  side-chain input, so route a track to Minisonic's side-chain in your host
+  (for REAPER, see *Using EXT IN in REAPER* above). Ext Filter, and the VU
+  meter, need it too.
 * **It never stops calling for audio.** A patch can drone with no key held,
   so the plug-in reports an infinite tail and your host keeps it running.
 * **With DRIFT up, two renders differ.** The warm-up and the wander are
