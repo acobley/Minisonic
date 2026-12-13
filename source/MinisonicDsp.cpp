@@ -315,17 +315,30 @@ MinisonicDsp::MinisonicDsp ()
 		setParam (kParams[i].id, kParams[i].toInternal (kParams[i].defaultNormalized ()));
 	setSampleRate (44100.0);
 
-	// Two different random streams, and each oscillator's own warm-up
-	// start: one sharp, one flat, by different amounts.
-	mDrift[0].rng = 0x2545F491u;
-	mDrift[1].rng = 0x9E3779B1u;
+	reset ();   // seeds the random streams too (rewindRandom)
+}
+
+/** Every random stream back to its seed, so the same input after a reset()
+    gives the same output, bit for bit (Andy's TestRig plays a passage,
+    resets and plays it again, and compares). Two different drift streams,
+    and each oscillator's own warm-up start: one sharp, one flat, by
+    different amounts. The warm-up CLOCK (mWarmSeconds) is left alone, as
+    before: a reset does not make a warm instrument cold again. */
+void MinisonicDsp::rewindRandom ()
+{
+	constexpr uint32_t kDriftSeed[2] = { 0x2545F491u, 0x9E3779B1u };
 	for (int o = 0; o < 2; ++o)
 	{
-		const double r = mDrift[o].nextRandom ();
-		mDrift[o].warmStart = (o == 0 ? 1.0 : -1.0) * (0.5 + 0.5 * std::fabs (r));
-		mDrift[o].target = mDrift[o].nextRandom ();
+		Drift& d = mDrift[o];
+		d.rng = kDriftSeed[o];
+		const double r = d.nextRandom ();
+		d.warmStart = (o == 0 ? 1.0 : -1.0) * (0.5 + 0.5 * std::fabs (r));
+		d.target = d.nextRandom ();
+		d.stage1 = d.wander = d.cents = 0.0;
+		d.samplesToNext = 0;
 	}
-	reset ();
+	mNoiseState = kNoiseSeed;
+	mGaussState = kGaussSeed;
 }
 
 double MinisonicDsp::Drift::nextRandom ()
@@ -443,6 +456,27 @@ void MinisonicDsp::reset ()
 		es.gate = GateReader ();
 	}
 	std::fill (std::begin (mJack), std::end (mJack), 0.0);
+
+	// The oversampling filters' memories, as a QUALITY change clears them.
+	mUp1.clear ();
+	mUp2.clear ();
+	for (int ch = 0; ch < 2; ++ch)
+	{
+		mNoiseUp1[ch].clear ();
+		mNoiseUp2[ch].clear ();
+		mDown1[ch].clear ();
+		mDown2[ch].clear ();
+		mGuard[ch].clear ();
+	}
+	rewindRandom ();
+
+	// The keyboard CV holds the last note played, like a sample-and-hold -
+	// but not across a reset: otherwise the oscillator runs at whatever
+	// note the LAST pass ended on until the first key, and a repeat of the
+	// same passage meets it at a different phase. Not while a key is down
+	// (a preset changed mid-note keeps its note).
+	if (mHeldCount == 0)
+		mLastNote = kStartNote;
 	mKbdVolts = kbdTargetVolts ();
 }
 

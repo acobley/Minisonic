@@ -85,7 +85,10 @@ public:
 
 	/** Clear every oscillator, filter and envelope, and jump every knob
 	    to its target. After setState, or the knobs glide from the last
-	    project's values. */
+	    project's values. Also rewinds the noise and drift streams to their
+	    seeds and the keyboard CV to its start note, so the same input after
+	    a reset gives the same output (only DRIFT's warm-up, which a reset
+	    does not restart, can make two passes differ). */
 	void reset ();
 
 	/** A table parameter's INTERNAL value (ParamDef::toInternal). Patch
@@ -199,6 +202,7 @@ private:
 	void   updatePortCoeff ();
 	double kbdTargetVolts () const;
 	void   updateOscFreq (int o);
+	void   rewindRandom ();
 
 	double mSampleRate = 44100.0;   // the INTERNAL rate: mHostRate x mOs
 	double mHostRate = 44100.0;
@@ -234,7 +238,8 @@ private:
 	static constexpr int kMaxHeld = 32;
 	int    mHeld[kMaxHeld] = {};
 	int    mHeldCount = 0;
-	int    mLastNote = 60;
+	static constexpr int kStartNote = 60;   // the keyboard CV before any key (and after a reset)
+	int    mLastNote = kStartNote;
 	double mKbdVolts = 0.0;
 	double mPortSec = 0.001;
 	double mPortCoeff = 1.0;
@@ -249,7 +254,8 @@ private:
 	Smoothed mOscFreqOct[2], mOscMod[2], mOscSig[2], mSyncLev;
 	double mOscFreqHz[2] = { kCalibrationHz, kCalibrationHz / 2.0 };   // the dial, unquantised
 	bool   mOscQuant[2] = { false, false };
-	uint32_t mNoiseState = 0x9E3779B9u;
+	static constexpr uint32_t kNoiseSeed = 0x9E3779B9u, kGaussSeed = 0x6C8E9CF5u;
+	uint32_t mNoiseState = kNoiseSeed;
 	Smoothed mNoiseLevel, mRingLevel, mRingModel;
 
 	/** A first-order section (bilinear, prewarped): the noise's shaping. */
@@ -272,7 +278,7 @@ private:
 	    pole at 40 Hz), after the source, each level-matched to its
 	    model's WHITE (mColourGain, worked out per sample rate). */
 	static constexpr int kBlueSections = 6;
-	uint32_t mGaussState = 0x6C8E9CF5u;
+	uint32_t mGaussState = kGaussSeed;
 	FirstOrder mNoiseHp, mNoiseLp, mBlue[kBlueSections], mRed;
 	Smoothed mNoiseModel, mNoiseColour[3];
 	double mColourGain[2][3] = { { 1.0, 1.0, 1.0 }, { 1.0, 1.0, 1.0 } };

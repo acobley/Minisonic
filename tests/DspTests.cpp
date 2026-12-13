@@ -19,6 +19,7 @@
 #include <cfloat>
 #include <cctype>
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -461,6 +462,89 @@ void renderProbeExt (MinisonicDsp& dsp, int n, ExtFeed& feed, F probe)
 		dsp.render (&l, &r, 1, &x);
 		probe (l, r);
 	}
+}
+
+//------------------------------------------------------------------------
+/** REPEATABLE (Andy's TestRig, 13 Dec 2026): its denormal check plays a
+    chord on one instance, resets, plays it again and compares bit for bit.
+    The keyboard CV used to hold the last pass's final note across reset(),
+    so the free-running oscillator met the next chord at another phase; and
+    the noise and drift streams and the HIGH filters were not rewound. Done
+    here as the rig does it: a warm-up note, then two passes, each after a
+    reset. DRIFT's warm-up keeps running across a reset by design, so a
+    preset with DRIFT up is only checked fresh instance against fresh. */
+void testRepeatable ()
+{
+	std::printf ("\n-- repeatable: the same input after reset() gives the same output\n");
+
+	auto load = [] (MinisonicDsp& dsp, int p, int q) {
+		double values[kNumParams];
+		factoryPresetValues (p, values);
+		dsp.setSampleRate (kRate);
+		for (int i = 0; i < kParamCount; ++i)
+			dsp.setParam (static_cast<ParamID> (i), kParams[i].toInternal (values[i]));
+		setPlain (dsp, kQuality, q);
+		dsp.reset ();
+	};
+	// One second of nothing, a four-note chord for one second, one second of tail.
+	auto pass = [] (MinisonicDsp& dsp) {
+		dsp.reset ();
+		std::vector<float> out;
+		const int n = static_cast<int> (kRate);
+		std::vector<float> l (n), r (n);
+		for (int s = 0; s < 3; ++s)
+		{
+			if (s == 1)
+				for (int note : { 48, 55, 60, 64 })
+					dsp.noteOn (note);
+			if (s == 2)
+				for (int note : { 48, 55, 60, 64 })
+					dsp.noteOff (note);
+			dsp.render (l.data (), r.data (), n);
+			out.insert (out.end (), l.begin (), l.end ());
+			out.insert (out.end (), r.begin (), r.end ());
+		}
+		return out;
+	};
+	auto same = [] (const std::vector<float>& a, const std::vector<float>& b) {
+		return a.size () == b.size () && std::memcmp (a.data (), b.data (), a.size () * sizeof (float)) == 0;
+	};
+
+	bool repeat = true, fresh = true;
+	for (int p = 0; p < factoryPresetCount (); ++p)
+		for (int q = 0; q < 2; ++q)
+		{
+			MinisonicDsp a, b;
+			load (a, p, q);
+			load (b, p, q);
+			// Warm-up, as the rig does: one note, played and let go.
+			std::vector<float> l (4800), r (4800);
+			a.noteOn (60);
+			a.render (l.data (), r.data (), 4800);
+			a.noteOff (60);
+			a.render (l.data (), r.data (), 4800);
+
+			const auto first = pass (a), second = pass (a);
+			double values[kNumParams];
+			factoryPresetValues (p, values);
+			const bool drift = values[kOscDrift] > 0.0;
+			const bool ok = same (first, second);
+			if (!drift)
+				repeat = repeat && ok;
+			const bool freshOk = same (pass (b), first);
+			if (!drift)
+				fresh = fresh && freshOk;
+			else if (!freshOk)
+				std::printf ("      %-14s %s: a fresh instance differs (DRIFT: its warm-up started at a different time)\n",
+				             factoryPresetName (p), q ? "HIGH" : "LOW ");
+			if (!drift && !freshOk)
+				std::printf ("      %-14s %s: a fresh instance differs\n", factoryPresetName (p), q ? "HIGH" : "LOW ");
+			if (!ok)
+				std::printf ("      %-14s %s: the repeat differs%s\n", factoryPresetName (p), q ? "HIGH" : "LOW ",
+				             drift ? " (DRIFT is up: its warm-up runs on across a reset, as intended)" : "");
+		}
+	check (repeat, "repeatable: every preset without DRIFT plays a chord bit-identically after reset(), LOW and HIGH");
+	check (fresh, "repeatable: without DRIFT, a fresh instance plays the same as one that was used and reset");
 }
 
 //------------------------------------------------------------------------
@@ -1637,6 +1721,7 @@ int main ()
 	testExtIn ();
 	testSemitones ();
 	testPresets ();
+	testRepeatable ();
 	testEnvelopes ();
 	testRobustness ();
 	testFilterModels ();
