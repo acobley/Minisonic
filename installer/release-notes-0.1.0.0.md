@@ -1,0 +1,141 @@
+# Minisonic 0.1.0.0
+
+A patchable monophonic synthesiser for macOS, as a **VST3** and an
+**Audio Unit**. Free software under the GNU GPL, version 3 or later.
+
+## What it is
+
+Minisonic is based on the **Minisonic 2**, designed by G.D. Shaw and
+published in *Practical Electronics* in 1975. It follows my own build of it,
+which replaced the switches with a patch panel: **a jack for every module
+input and output, and nothing normalled**. Nothing is connected inside: the
+cables are the instrument. A default patch plays as soon as you load it.
+
+- **Keyboard**: glide (PORT), TUNE (±12 semitones) and SPAN; three CV and two
+  trigger outputs. Calibrated to A = 440.
+- **Two oscillators**, sawtooth, 8 Hz to 8 kHz, with two CV inputs each,
+  oscillator 2 with the hardware's spike **SYNC** (SYNC LEV: low settings
+  pull into lock, higher ones give hard sync). An **A=440** button and a
+  **SEMI** toggle (snap to the nearest semitone) on each, and a **DRIFT**
+  knob for a slow wander and a warm-up settle (off by default).
+- **Noise**, with a **COLOUR** switch: white, blue or red.
+- **Ring modulator**.
+- **Filter**, low-pass, two audio inputs and two CV inputs.
+- **ENV**, with +E and −E outputs.
+- **Two envelope shaper/VCAs** (ES/VCA 1 and 2), attack and decay, each with
+  trigger, audio and envelope jacks; ES.1 has manual **HOLD** and **TRIG**.
+- **MULT** (one in, three out) and **SUM** (three in, one out).
+- **Two panners** and a master **LEVEL**.
+- **EXT IN**: an audio input from your host's side-chain, with its own level
+  and a lit-needle **VU meter**, so you can put any track through the filter,
+  ring modulator and VCAs.
+
+### ORIGINAL or MODERN
+
+Five modules have a **MODEL** toggle. **ORIGINAL** is a model of the
+article's circuit; **MODERN** is a clean version. Every one starts on
+**MODERN**, and switching cross-fades, so it can be done while a note plays.
+
+- **Filter**: ORIGINAL is the article's diode ladder, with its changing
+  slope, the level drop as RESPONSE goes up, self-oscillation and input
+  saturation. MODERN is a state-variable low-pass.
+- **ES/VCA 1** and **ES/VCA 2**: ORIGINAL has the article's straight-ramp
+  envelope and its VCA curve. MODERN is an exponential envelope.
+- **Ring**: ORIGINAL squares off the modulator and soft-clips the carrier, as
+  the SG3402 chip does. MODERN is an ideal A × B.
+- **Noise**: ORIGINAL is the article's noise source with its filtering;
+  MODERN is plain white noise.
+
+### QUALITY
+
+A **QUALITY** switch: **LOW** (the default) runs at your host's sample rate;
+**HIGH** runs the whole instrument at four times the rate, with band-limited
+sync, which removes most of the aliasing at about five times the CPU. It is
+a setting of the plug-in, so choosing a preset leaves it alone; so does the
+EXT IN level.
+
+### Factory presets
+
+Twelve, in your host's preset menu and in the preset window beside the
+MINISONIC name:
+
+Classic Bass, Sync Lead, Slow Strings, Ring Bell, Howling Wind, Pluck,
+Analog Drum, Red Alert, FM Growl, Fifths Glide, Ext Filter, Test Saw.
+
+Ext Filter puts EXT IN through the filter, with no oscillators; Test Saw is a
+single bare sawtooth, for checking tuning and aliasing.
+
+## Installing
+
+Download `Minisonic-0.1.0.0.pkg` and open it. The installer offers each
+format separately:
+
+    /Library/Audio/Plug-Ins/VST3/Minisonic.vst3
+    /Library/Audio/Plug-Ins/Components/Minisonic.component
+
+The factory presets are built into the plug-in, so there is no presets
+folder to install.
+
+Quit your DAW first - a running host holds the old copy open. Signed with a
+Developer ID and notarised by Apple, so it installs without any
+Privacy & Security detour.
+
+Requires macOS 12 or later; runs natively on Apple silicon and Intel Macs.
+
+## Using the patch panel
+
+Drag from a jack to another to patch. Drag a plugged end to move it; drop it
+anywhere else to unplug. Only the jacks a cable can legally go to light up.
+One cable per input: to feed two inputs, use the MULT. Cables are saved with
+your project, and a host that undoes parameter changes undoes cables too.
+
+## Things that will look like bugs and are not
+
+* **It is monophonic.** Last note wins, and playing legato does not
+  retrigger the envelopes - single trigger, like the hardware.
+* **Velocity is ignored.**
+* **A new instance shows `01 CLASSIC BASS *`** in the preset window. It is
+  playing the default patch, not Classic Bass; the `*` means the sound
+  differs from the preset named.
+* **EXT IN is silent until your host sends it something.** It is a
+  side-chain input, so route a track to Minisonic's side-chain in your host.
+  Ext Filter, and the VU meter, need it too.
+* **It never stops calling for audio.** A patch can drone with no key held,
+  so the plug-in reports an infinite tail and your host keeps it running.
+* **With DRIFT up, two renders differ.** The warm-up and the wander are
+  meant to be different each time, so a preset with DRIFT up (Slow Strings)
+  does not repeat exactly, even after a reset. With DRIFT at 0 every pass is
+  identical.
+* **The Audio Unit reports its version as 0.1.0.** Audio Units have three
+  version numbers, not four.
+* **Patches feeding back on themselves can get loud.** Ring, filter and VCA
+  outputs saturate smoothly, like hardware at its rails, rather than being
+  limited; turn LEVEL down while you experiment.
+
+## Known gaps
+
+* **No pitch bend or mod wheel.** Neither is mapped yet.
+* **At QUALITY LOW, hard sync at high ratios aliases.** Use HIGH for those.
+* **Windows** is not part of this release.
+
+## Uninstalling
+
+A `.pkg` never will, so:
+
+```sh
+sudo rm -rf /Library/Audio/Plug-Ins/VST3/Minisonic.vst3
+sudo rm -rf /Library/Audio/Plug-Ins/Components/Minisonic.component
+```
+
+## Checksum
+
+```
+SHA-256: <paste from: shasum -a 256 Minisonic-0.1.0.0.pkg>
+```
+
+---
+
+Copyright 2026 A. E. Cobley. GNU GPL v3 or later; see `LICENSE` and `NOTICE.md`.
+Under section 7 of the GPL, a modified version may not be distributed under
+the name "Minisonic"; see `NOTICE.md`.
+VST is a registered trademark of Steinberg Media Technologies GmbH.
