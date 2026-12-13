@@ -1,7 +1,7 @@
 # Minisonic 0.1.0.0
 
 A patchable monophonic synthesiser for macOS, as a **VST3** and an
-**Audio Unit**. Free software under the GNU GPL, version 3 or later.
+**Audio Unit**, and for Windows, as a **VST3**. Free software under the GNU GPL, version 3 or later.
 
 ## What it is
 
@@ -65,7 +65,7 @@ Analog Drum, Red Alert, FM Growl, Fifths Glide, Ext Filter, Test Saw.
 Ext Filter puts EXT IN through the filter, with no oscillators; Test Saw is a
 single bare sawtooth, for checking tuning and aliasing.
 
-## Installing
+## Installing on a Mac
 
 Download `Minisonic-0.1.0.0.pkg` and open it. The installer offers each
 format separately:
@@ -81,6 +81,25 @@ Developer ID and notarised by Apple, so it installs without any
 Privacy & Security detour.
 
 Requires macOS 12 or later; runs natively on Apple silicon and Intel Macs.
+
+## Installing on Windows
+
+Download `Minisonic-0.1.0.0-windows-setup.exe` and run it. It installs the
+plug-in into
+
+    C:\Program Files\Common Files\VST3\Minisonic.vst3
+
+over any earlier copy, and adds an uninstaller (Settings > Apps). Quit your
+DAW first, then rescan plug-ins. The installer is not signed by a certificate
+Windows knows, so SmartScreen may say "Windows protected your PC": choose
+**More info**, then **Run anyway**.
+
+Or, without the installer: download `Minisonic-0.1.0.0-windows-vst3.zip`,
+unzip it, and copy the whole `Minisonic.vst3` **folder** (not just the file
+inside it) to `C:\Program Files\Common Files\VST3`. If Windows blocked the
+download, right-click the zip > Properties > **Unblock** before unzipping.
+
+Requires **64-bit Windows 10 or 11**. No Visual C++ runtime needed.
 
 ## Using the patch panel
 
@@ -116,11 +135,11 @@ your project, and a host that undoes parameter changes undoes cables too.
 
 * **No pitch bend or mod wheel.** Neither is mapped yet.
 * **At QUALITY LOW, hard sync at high ratios aliases.** Use HIGH for those.
-* **Windows** is not part of this release.
 
 ## Uninstalling
 
-A `.pkg` never will, so:
+On Windows, from Settings > Apps (or delete the `Minisonic.vst3` folder if you
+copied it in by hand). On the Mac a `.pkg` never will, so:
 
 ```sh
 sudo rm -rf /Library/Audio/Plug-Ins/VST3/Minisonic.vst3
@@ -128,6 +147,9 @@ sudo rm -rf /Library/Audio/Plug-Ins/Components/Minisonic.component
 ```
 
 ## Checksum
+
+The Mac package (the Windows files' checksums follow, from the build that
+made them):
 
 ```
 SHA-256: 32c57c15c9d5d4203933c7a5c2b6c6942b9c5b212de75ea763ff5a3736500135
