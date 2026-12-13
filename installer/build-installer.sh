@@ -227,18 +227,35 @@ cp -R "$VST3_SRC" "$AU_RESOURCES/plugin.vst3"
 echo "==> embedded a real copy of $NAME.vst3 inside the .component"
 
 #-----------------------------------------------------------------------------
+# STRIP EXTENDED ATTRIBUTES FROM EVERYTHING STAGED. The build leaves xattrs on
+# the bundles (com.apple.provenance, stale com.apple.cs.* on moduleinfo.json),
+# cp -R copies them, and pkgbuild then stores each one as an AppleDouble
+# "._name" entry in the payload. They are noise at best, and on install they
+# turn back into xattrs that nothing asked for. Done before signing, so the
+# signatures are made over clean files.
+#-----------------------------------------------------------------------------
+xattr -cr "$WORK"
+echo "==> stripped extended attributes from the staged payload"
+
+#-----------------------------------------------------------------------------
 # AND THE GUARD, because the above fixes the symlink we know about and this
 # catches the one somebody adds later. Any symlink pointing at an absolute
 # path is a link to this machine and cannot survive the trip.
 #-----------------------------------------------------------------------------
 escapes=""
+# root-presets exists only when there are presets; PRESET_COUNT is "0", not
+# empty, when there are none, so ${PRESET_COUNT:+...} would still name it.
+link_roots=("$WORK/root-vst3" "$WORK/root-au")
+if [ "$PRESET_COUNT" -gt 0 ]; then
+    link_roots+=("$WORK/root-presets")
+fi
 while IFS= read -r link; do
     target="$(readlink "$link")"
     case "$target" in
         /*) escapes="$escapes
   $link -> $target" ;;
     esac
-done < <(find "$WORK/root-vst3" "$WORK/root-au" ${PRESET_COUNT:+"$WORK/root-presets"} -type l)
+done < <(find "${link_roots[@]}" -type l)
 
 if [ -n "$escapes" ]; then
     echo "build-installer: absolute symlinks in the payload - these point at THIS" >&2
@@ -332,6 +349,31 @@ else
 fi
 
 echo "==> component packages built"
+
+# AND THE GUARD for the xattr strip above: unpack each component payload and
+# fail if anything in it carries an extended attribute.
+#
+# ONE EXCEPTION, com.apple.provenance. macOS 13+ puts it on every file a
+# provenance-tracked app writes - a build run from inside the Claude app, for
+# one - and it cannot be removed (xattr -c leaves it). It is the system's
+# own bookkeeping and harmless in a payload. Run from Terminal, nothing is
+# written with it and the payload has no ._ entries at all.
+xcheck="$WORK/xattr-check"
+for pkg in "$WORK/pkgs/"*.pkg; do
+    rm -rf "$xcheck"
+    mkdir -p "$xcheck"
+    pkgutil --expand "$pkg" "$xcheck/exp"
+    mkdir -p "$xcheck/payload"
+    ( cd "$xcheck/payload" && gunzip -dc < ../exp/Payload | cpio -i --quiet )
+    extra="$(xattr -r "$xcheck/payload" | grep -v ': com\.apple\.provenance$' || true)"
+    if [ -n "$extra" ]; then
+        echo "build-installer: extended attributes got into $(basename "$pkg"):" >&2
+        echo "$extra" | sed "s|$xcheck/payload/|  |" >&2
+        exit 1
+    fi
+done
+rm -rf "$xcheck"
+echo "==> no extended attributes in any component payload (com.apple.provenance aside)"
 
 #-----------------------------------------------------------------------------
 # THE PRODUCT ARCHIVE. distribution.xml carries the panes and the two
