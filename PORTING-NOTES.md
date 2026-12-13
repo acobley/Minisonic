@@ -223,8 +223,9 @@ The binary is universal (`lipo -archs` → x86_64 arm64).
 ## Windows
 
 The CMake is VocalProcessor's cross-platform version with the identity and
-test sources changed; `.github/workflows/build.yml` builds macOS and Windows
-and runs `ctest` on both, and uploads `Minisonic-windows-vst3`.
+test sources changed; `.github/workflows/build.yml` builds Windows only (like
+R2Synth), runs `ctest`, and uploads `Minisonic-windows-vst3`. The Mac build
+is done locally, never in Actions.
 
 - Static CRT (`SMTG_USE_STATIC_CRT`, `CMAKE_MSVC_RUNTIME_LIBRARY`) — no VC++
   redistributable needed on the test PC.

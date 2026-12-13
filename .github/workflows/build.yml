@@ -1,8 +1,12 @@
-# Builds the VST3 on macOS and Windows and runs the SDK-free DSP tests on
-# both. The Windows job uploads the installable Minisonic.vst3 folder as
-# an artifact (Actions > the run > Artifacts). Mac releases are still built,
-# signed and notarised on the Mac with installer/ - nothing is signed here.
-name: Build
+# Builds the Windows VST3 and runs the SDK-free DSP tests on every push to
+# main and on pull requests, and uploads the installable Minisonic.vst3
+# folder as an artifact (Actions > the run > Artifacts > Minisonic-windows-vst3).
+#
+# Windows only, like R2Synth. The Mac version - VST3, Audio Unit, signing,
+# notarisation and the .pkg - is built and tested locally on the Mac
+# (./setup-xcode.sh, tests/run-tests.sh, installer/build-release.sh) and
+# published with installer/publish-release.sh. Nothing is signed here.
+name: Windows build
 
 on:
   push:
@@ -11,12 +15,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  windows:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -39,7 +39,6 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure
 
       - name: Upload Windows plug-in
-        if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: Minisonic-windows-vst3
