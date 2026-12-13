@@ -1113,7 +1113,7 @@ void testQuality ()
 		const int n = static_cast<int> (kRate);
 		for (int i = 0; i < 2 * n; ++i)
 		{
-			const float x = static_cast<float> (0.5 * std::sin (2.0 * M_PI * hz * i / kRate));
+			const float x = static_cast<float> (0.5 * std::sin (2.0 * kPi * hz * i / kRate));
 			dsp.render (&l, &r, 1, &x);
 			if (i >= n)
 				sumSq += static_cast<double> (l) * l;
@@ -1244,7 +1244,7 @@ void testNoiseModels ()
 		setPlain (dsp, kNoiseModel, model);
 		setPlain (dsp, kNoiseColour, colour);
 		dsp.reset ();
-		auto a = [] (double hz) { return std::exp (-2.0 * M_PI * hz / kRate); };
+		auto a = [] (double hz) { return std::exp (-2.0 * kPi * hz / kRate); };
 		const double aHp20 = a (20.0), aSub = a (40.0), aLow = a (200.0), aHigh = a (5000.0);
 		double hpY = 0.0, hpX = 0.0, sub1 = 0.0, sub = 0.0, low = 0.0, highLp = 0.0;
 		Measure m { 0, 0, 0, 0, 0 };
@@ -1353,7 +1353,7 @@ void testRingModels ()
 		const int n = static_cast<int> (kRate);
 		for (int i = 0; i < 2 * n; ++i)
 		{
-			const float x = static_cast<float> (0.5 * std::sin (2.0 * M_PI * 1000.0 * i / kRate));
+			const float x = static_cast<float> (0.5 * std::sin (2.0 * kPi * 1000.0 * i / kRate));
 			dsp.render (&l, &r, 1, &x);
 			if (i >= n)
 				sumSq += dsp.jackValue (kJackRingOut) * dsp.jackValue (kJackRingOut);
