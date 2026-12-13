@@ -230,6 +230,21 @@ const Cable kFifthsC[] = {
 	{ kJackEs1Out, kJackPan1 }, { kJackEs2Out, kJackPan2 },
 };
 
+//------------------------------------------------------------------------
+// 11. EXT FILTER - no oscillators: the plug-in's audio input (EXT IN)
+//     through the filter, into VCA1 with ES1 HOLD on so it passes with no
+//     key down, to the outputs. Plays whatever is on the track.
+const Value kExtFilterV[] = {
+	{ kOsc1Sig, 0.0 }, { kOsc2Sig, 0.0 }, { kNoiseLevel, 0.0 }, { kRingLevel, 0.0 },
+	{ kFilterFreq, 1500.0 }, { kFilterResp, 40.0 }, { kFilterLevel, 100.0 },
+	{ kEs1Hold, 1.0 }, { kEs1Level, 100.0 },
+	{ kPan1, 0.0 },
+	{ kOutputLevel, 3.0 },
+};
+const Cable kExtFilterC[] = {
+	{ kJackExtIn, kJackFilterIn }, { kJackFilterOut, kJackEs1In }, { kJackEs1Out, kJackPan1 },
+};
+
 const Preset kPresets[] = {
 	MS_PRESET ("Classic Bass", kBassV, kBassC),
 	MS_PRESET ("Sync Lead", kSyncV, kSyncC),
@@ -241,6 +256,7 @@ const Preset kPresets[] = {
 	MS_PRESET ("Red Alert", kAlertV, kAlertC),
 	MS_PRESET ("FM Growl", kGrowlV, kGrowlC),
 	MS_PRESET ("Fifths Glide", kFifthsV, kFifthsC),
+	MS_PRESET ("Ext Filter", kExtFilterV, kExtFilterC),
 };
 constexpr int kPresetCount = static_cast<int> (std::size (kPresets));
 

@@ -433,12 +433,43 @@ void testSemitones ()
 }
 
 //------------------------------------------------------------------------
+/** A preset that patches EXT IN has no sound of its own: the preset tests
+    play it a 440 Hz sine at -6 dBFS peak on the audio input instead of a
+    note, so it is level-matched like the rest (in = out at -6 dBFS). */
+bool patchesExtIn (const MinisonicDsp& dsp)
+{
+	for (int j = 1; j < kNumJacks; ++j)
+		if (isInputJack (j) && dsp.patchSource (j) == kJackExtIn)
+			return true;
+	return false;
+}
+
+struct ExtFeed
+{
+	bool   on = false;
+	long   n = 0;
+	float next () { return on ? static_cast<float> (0.5 * std::sin (2.0 * kPi * 440.0 * static_cast<double> (n++) / kRate)) : 0.f; }
+};
+
+template <typename F>
+void renderProbeExt (MinisonicDsp& dsp, int n, ExtFeed& feed, F probe)
+{
+	float l = 0.f, r = 0.f;
+	for (int i = 0; i < n; ++i)
+	{
+		const float x = feed.next ();
+		dsp.render (&l, &r, 1, &x);
+		probe (l, r);
+	}
+}
+
+//------------------------------------------------------------------------
 /** THE FACTORY PRESETS: each one, applied as the processor applies it,
     plays A4 for two seconds at a sensible level, finite, and lets go. */
 void testPresets ()
 {
 	const int count = factoryPresetCount ();
-	check (count == 10, "presets: ten factory presets");
+	check (count == 11, "presets: eleven factory presets");
 
 	bool decode = true;
 	for (int i = 0; i < count; ++i)
@@ -466,15 +497,18 @@ void testPresets ()
 			if (isInputJack (j) && dsp.patchSource (j) != kJackNone)
 				++cables;
 
+		ExtFeed feed;
+		feed.on = patchesExtIn (dsp);
 		double peak = 0.0, sumSq = 0.0;
 		bool fin = true;
 		dsp.noteOn (69);
-		renderProbe (dsp, static_cast<int> (2.0 * kRate), [&] (float l, float r) {
+		renderProbeExt (dsp, static_cast<int> (2.0 * kRate), feed, [&] (float l, float r) {
 			fin = fin && std::isfinite (l) && std::isfinite (r);
 			peak = std::max ({peak, (double) std::fabs (l), (double) std::fabs (r)});
 			sumSq += 0.5 * ((double) l * l + (double) r * r);
 		});
 		dsp.noteOff (69);
+		feed.on = false;   // the input goes quiet too: HOLD keeps the VCA open
 		double tail = 0.0;
 		renderProbe (dsp, static_cast<int> (6.0 * kRate), [] (float, float) {});
 		renderProbe (dsp, 4800, [&] (float l, float r) { tail = std::max ({tail, (double) std::fabs (l), (double) std::fabs (r)}); });
@@ -485,7 +519,8 @@ void testPresets ()
 		{
 			dsp.reset ();
 			dsp.noteOn (note);
-			renderProbe (dsp, static_cast<int> (2.0 * kRate), [&] (float l, float r) {
+			feed.on = patchesExtIn (dsp);
+			renderProbeExt (dsp, static_cast<int> (2.0 * kRate), feed, [&] (float l, float r) {
 				fin = fin && std::isfinite (l) && std::isfinite (r);
 				wide = std::max ({wide, (double) std::fabs (l), (double) std::fabs (r)});
 			});
@@ -1048,7 +1083,9 @@ void testQuality ()
 			setPlain (dsp, kQuality, q);
 			dsp.reset ();
 			dsp.noteOn (69);
-			renderProbe (dsp, static_cast<int> (2.0 * kRate), [&] (float l, float r) {
+			ExtFeed feed;
+			feed.on = patchesExtIn (dsp);
+			renderProbeExt (dsp, static_cast<int> (2.0 * kRate), feed, [&] (float l, float r) {
 				fin = fin && std::isfinite (l) && std::isfinite (r);
 				peak[q] = std::max ({ peak[q], (double) std::fabs (l), (double) std::fabs (r) });
 				sumSq[q] += 0.5 * ((double) l * l + (double) r * r);
@@ -1472,12 +1509,19 @@ void testDenormals ()
 		setPlain (dsp, kQuality, 1);
 		dsp.reset ();
 		dsp.noteOn (57);
-		std::vector<float> l (256), r (256);
+		ExtFeed feed;
+		feed.on = patchesExtIn (dsp);
+		std::vector<float> l (256), r (256), x (256);
 		for (int b = 0; b < static_cast<int> (32.0 * kRate / 256); ++b)
 		{
 			if (b == static_cast<int> (1.0 * kRate / 256))
+			{
 				dsp.noteOff (57);
-			dsp.render (l.data (), r.data (), 256);
+				feed.on = false;
+			}
+			for (int i = 0; i < 256; ++i)
+				x[i] = feed.next ();
+			dsp.render (l.data (), r.data (), 256, x.data ());
 			for (int i = 0; i < 256; ++i)
 				presets = presets && !(l[i] != 0.f && std::fabs (l[i]) < FLT_MIN) && !(r[i] != 0.f && std::fabs (r[i]) < FLT_MIN);
 		}
