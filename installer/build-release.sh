@@ -8,8 +8,8 @@
 #   installer/build-release.sh --skip-tests     when you have just run them
 #   installer/build-release.sh --allow-dirty    a build you will throw away
 #
-# Adapted from R2Synth's. Minisonic has no publish-release.sh yet: the
-# GitHub Release is made by hand from the package this leaves in installer/.
+# Adapted from R2Synth's. installer/publish-release.sh then tags the build
+# commit and publishes the package this leaves in installer/.
 #
 # MUST RUN ON macOS. pkgbuild, codesign, spctl and notarytool are Apple's.
 #
@@ -213,6 +213,6 @@ if [ "$UNSIGNED" -eq 1 ]; then
 	echo "    UNSIGNED. Fine on this Mac; Gatekeeper refuses it if it is downloaded."
 else
 	echo "    Next:  installer/verify-install.sh   (after installing it here)"
-	echo "           then tag $TAG at $(sed -n "s/^commit=//p" "$HERE/.built-from" | cut -c1-7) and attach the pkg"
-	echo "           to a GitHub Release."
+	echo "           then installer/publish-release.sh --dry-run, and without --dry-run"
+	echo "           (tags $TAG at $(sed -n "s/^commit=//p" "$HERE/.built-from" | cut -c1-7); needs installer/release-notes-$VERSION.md)"
 fi
