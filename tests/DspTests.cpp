@@ -469,7 +469,7 @@ void renderProbeExt (MinisonicDsp& dsp, int n, ExtFeed& feed, F probe)
 void testPresets ()
 {
 	const int count = factoryPresetCount ();
-	check (count == 11, "presets: eleven factory presets");
+	check (count == 12, "presets: twelve factory presets");
 
 	bool decode = true;
 	for (int i = 0; i < count; ++i)

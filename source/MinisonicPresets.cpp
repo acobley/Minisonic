@@ -245,6 +245,24 @@ const Cable kExtFilterC[] = {
 	{ kJackExtIn, kJackFilterIn }, { kJackFilterOut, kJackEs1In }, { kJackEs1Out, kJackPan1 },
 };
 
+//------------------------------------------------------------------------
+// 12. TEST SAW - for aliasing tests (Andy's TestRig): one saw, OSC1 only,
+//     at concert pitch (A4 = 440 Hz, C4 = 261.6 Hz, no drift), straight
+//     into VCA1 - no filter in the path to hide aliases - with a fast,
+//     unmodulated envelope. Nothing else is patched.
+const Value kTestSawV[] = {
+	{ kKbdTune, 0.0 }, { kKbdSpan, 1.0 }, { kOscDrift, 0.0 },
+	{ kOsc1Freq, 440.0 }, { kOsc1Mod, 0.0 }, { kOsc1Sig, 80.0 },
+	{ kOsc2Sig, 0.0 }, { kNoiseLevel, 0.0 }, { kRingLevel, 0.0 },
+	{ kEs1Attack, 1.0 }, { kEs1Decay, 30.0 }, { kEs1Level, 80.0 },
+	{ kPan1, 0.0 },
+	{ kOutputLevel, 0.0 },
+};
+const Cable kTestSawC[] = {
+	{ kJackKbdCv1, kJackOsc1Cv1 }, { kJackKbdTrig1, kJackEs1Trig },
+	{ kJackOsc1Out1, kJackEs1In }, { kJackEs1Out, kJackPan1 },
+};
+
 const Preset kPresets[] = {
 	MS_PRESET ("Classic Bass", kBassV, kBassC),
 	MS_PRESET ("Sync Lead", kSyncV, kSyncC),
@@ -257,6 +275,7 @@ const Preset kPresets[] = {
 	MS_PRESET ("FM Growl", kGrowlV, kGrowlC),
 	MS_PRESET ("Fifths Glide", kFifthsV, kFifthsC),
 	MS_PRESET ("Ext Filter", kExtFilterV, kExtFilterC),
+	MS_PRESET ("Test Saw", kTestSawV, kTestSawC),
 };
 constexpr int kPresetCount = static_cast<int> (std::size (kPresets));
 
