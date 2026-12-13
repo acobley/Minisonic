@@ -1,11 +1,22 @@
 # Builds the Windows VST3 and runs the SDK-free DSP tests on every push to
-# main and on pull requests, and uploads the installable Minisonic.vst3
-# folder as an artifact (Actions > the run > Artifacts > Minisonic-windows-vst3).
+# main and on pull requests, and keeps the plug-in and its installer as
+# downloadable artifacts of the run (Actions > the run > Artifacts >
+# Minisonic-windows-vst3 / Minisonic-windows-installer).
+#
+# installer/publish-release.sh waits for this run of the commit it pushes,
+# downloads both artifacts and attaches them to the GitHub Release beside the
+# Mac .pkg - so the two artifact names below are part of that script's
+# contract. (Worn Vinyl's arrangement; R2Synth's workflow builds the same
+# artifacts, but its publish script does not attach them.)
+#
+# Both are signed with the SELF-SIGNED "AE Cobley" certificate (the one made
+# for Worn Vinyl), from two repository secrets - WIN_CERT_PFX_BASE64 and
+# WIN_CERT_PASSWORD (Settings > Secrets and variables > Actions). Without
+# them everything is still built, just unsigned.
 #
 # Windows only, like R2Synth. The Mac version - VST3, Audio Unit, signing,
 # notarisation and the .pkg - is built and tested locally on the Mac
-# (./setup-xcode.sh, tests/run-tests.sh, installer/build-release.sh) and
-# published with installer/publish-release.sh. Nothing is signed here.
+# (./setup-xcode.sh, tests/run-tests.sh, installer/build-release.sh).
 name: Windows build
 
 on:
@@ -30,7 +41,7 @@ jobs:
           key: vst3sdk-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -A x64
 
       - name: Build
         run: cmake --build build --config Release --parallel
@@ -38,9 +49,73 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
 
+      # ---- Sign, package, installer (R2Synth's steps) -----------------------
+      # Is there a certificate? Decided by a step, not an expression, so the
+      # answer is printed in the log (and a secret can't be read in `if:`).
+      - name: Check for signing certificate
+        id: cert
+        shell: bash
+        env:
+          CERT: ${{ secrets.WIN_CERT_PFX_BASE64 }}
+          PASS: ${{ secrets.WIN_CERT_PASSWORD }}
+        run: |
+          if [ -n "$CERT" ] && [ -n "$PASS" ]; then
+            echo "have=true" >> "$GITHUB_OUTPUT"
+            echo "Signing certificate found (${#CERT} base64 characters): files will be signed."
+          else
+            echo "have=false" >> "$GITHUB_OUTPUT"
+            echo "No signing certificate (WIN_CERT_PFX_BASE64 empty: $([ -z "$CERT" ] && echo yes || echo no);" \
+                 "WIN_CERT_PASSWORD empty: $([ -z "$PASS" ] && echo yes || echo no)): building UNSIGNED."
+          fi
+
+      # The DLL inside the bundle is signed before the bundle is uploaded or
+      # packaged, so both artifacts carry the signed plug-in.
+      - name: Sign Windows plug-in
+        if: steps.cert.outputs.have == 'true'
+        shell: pwsh
+        env:
+          WIN_CERT_PFX_BASE64: ${{ secrets.WIN_CERT_PFX_BASE64 }}
+          WIN_CERT_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
+        run: installer/windows/sign.ps1 (Get-ChildItem build/VST3/Release/*.vst3/Contents/x86_64-win/*.vst3).FullName
+
       - name: Upload Windows plug-in
         uses: actions/upload-artifact@v4
         with:
           name: Minisonic-windows-vst3
+          # The wildcard keeps the Minisonic.vst3 folder itself in the zip
+          # (upload-artifact preserves the path after the first wildcard).
           path: build/VST3/Release/*.vst3
+          if-no-files-found: error
+
+      - name: Build Windows installer
+        id: installer
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path CMakeLists.txt -Pattern '^set\(PLUGIN_VERSION\s+"([^"]+)"').Matches[0].Groups[1].Value
+          if (-not $version) { throw 'PLUGIN_VERSION not found in CMakeLists.txt' }
+          # Inno Setup 6: on the runner image, or from Chocolatey if not.
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress | Out-Null
+            if (-not (Test-Path $iscc)) { throw 'Inno Setup could not be installed' }
+          }
+          & $iscc /Qp "/DAppVersion=$version" installer/windows/Minisonic.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
+          $setup = "build/installer/Minisonic-$version-windows-setup.exe"
+          if (-not (Test-Path $setup)) { throw "no installer at $setup" }
+          "setup=$setup" >> $env:GITHUB_OUTPUT
+
+      - name: Sign Windows installer
+        if: steps.cert.outputs.have == 'true'
+        shell: pwsh
+        env:
+          WIN_CERT_PFX_BASE64: ${{ secrets.WIN_CERT_PFX_BASE64 }}
+          WIN_CERT_PASSWORD: ${{ secrets.WIN_CERT_PASSWORD }}
+        run: installer/windows/sign.ps1 ${{ steps.installer.outputs.setup }}
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Minisonic-windows-installer
+          path: ${{ steps.installer.outputs.setup }}
           if-no-files-found: error

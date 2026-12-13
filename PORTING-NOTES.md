@@ -224,8 +224,23 @@ The binary is universal (`lipo -archs` → x86_64 arm64).
 
 The CMake is VocalProcessor's cross-platform version with the identity and
 test sources changed; `.github/workflows/build.yml` builds Windows only (like
-R2Synth), runs `ctest`, and uploads `Minisonic-windows-vst3`. The Mac build
-is done locally, never in Actions.
+R2Synth), runs `ctest`, and uploads `Minisonic-windows-vst3` and the Inno
+Setup installer `Minisonic-windows-installer` (`installer/windows/
+Minisonic.iss`, R2Synth's with its own AppId - never change it now). The Mac
+build is done locally, never in Actions.
+
+- **Releases carry Windows too** (13 Dec 2026, Worn Vinyl's arrangement):
+  `installer/publish-release.sh` pushes, waits for this workflow's run of the
+  pushed commit, downloads both artifacts, and only then tags and creates the
+  release with the .pkg, `Minisonic-<v>-windows-vst3.zip` and
+  `Minisonic-<v>-windows-setup.exe`. A failed Windows build leaves no tag.
+  `--add-windows` attaches them to a release already published with only the
+  .pkg (0.1.0.0 was).
+- **Signing**: `installer/windows/sign.ps1` with the self-signed "AE Cobley"
+  certificate, from the repository secrets `WIN_CERT_PFX_BASE64` and
+  `WIN_CERT_PASSWORD`. Without them the files are built unsigned.
+- Use `kPi`, not `M_PI`, in anything MSVC compiles: MSVC's `<cmath>` has no
+  `M_PI` without `_USE_MATH_DEFINES` (the tests failed on it, 13 Dec 2026).
 
 - Static CRT (`SMTG_USE_STATIC_CRT`, `CMAKE_MSVC_RUNTIME_LIBRARY`) — no VC++
   redistributable needed on the test PC.

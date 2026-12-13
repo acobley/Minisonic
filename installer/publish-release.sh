@@ -2,16 +2,26 @@
 #------------------------------------------------------------------------
 # installer/publish-release.sh
 #
-# Publish a built, signed, notarised, stapled .pkg as a GitHub Release.
+# Publish a built, signed, notarised, stapled .pkg as a GitHub Release,
+# TOGETHER WITH THE WINDOWS BUILD of the same sources: the plug-in as a
+# zip and its installer, both made by GitHub Actions (.github/workflows/
+# build.yml). One version, one tag, one release, all three files.
 #
 # MUST RUN ON macOS with `gh` authenticated: it calls stapler and spctl,
 # which are Apple's, and `gh`, which needs a token. It does NOT build or
 # sign anything - build-installer.sh does that, once, and this refuses
 # to publish anything it is not happy with.
 #
-#     installer/publish-release.sh [--dry-run] [--remote <name>]
+#     installer/publish-release.sh [--dry-run] [--remote <name>] [--add-windows]
 #
 # --remote (or REMOTE=) pushes somewhere other than origin.
+#
+# --add-windows is for a release that is ALREADY PUBLISHED with only the
+# .pkg (Minisonic 0.1.0.0 was, before this script waited for Windows). It
+# makes every check below, pushes the branch, waits for the Windows build
+# and ATTACHES the zip and installer to the existing release, adding their
+# checksums to its text. It creates no tag and no release, and never
+# replaces a file the release already has.
 #
 # WHAT IT REFUSES, and why each one is worth refusing:
 #
@@ -30,25 +40,50 @@
 #     published tag is never moved - bump the version instead;
 #   * any uncommitted change other than the checksum it writes itself;
 #   * a missing or unauthenticated `gh` - checked FIRST, so that a push
-#     and a tag never happen without the release that should follow them.
+#     and a tag never happen without the release that should follow them;
+#   * a commit after the build commit that changes anything that goes
+#     into either plug-in - the Windows files would come from other
+#     sources. Only the release notes, installer/ (packaging), .github/,
+#     tests/, tools/, docs/ and top-level *.md may change;
+#   * a release that already exists (without --add-windows), or, with it,
+#     one that does not, or that already has a Windows file;
+#   * a Windows build that fails, never starts, or whose files are not
+#     this version's. The tag is pushed only AFTER the Windows files are
+#     in hand, so a failed Windows build leaves no tag without a release.
+#
+# THE WINDOWS FILES come from the Actions run that the branch push starts
+# (or that an earlier push of the same commit already ran). The script
+# waits for it - typically 10-20 minutes - downloads the artifacts
+# <NAME>-windows-vst3 and <NAME>-windows-installer, checks them, zips the
+# plug-in as <NAME>-<version>-windows-vst3.zip and attaches both, with
+# their SHA-256s added to the release text (not to the notes in the
+# repository: they are only known after the push).
+#
+#   WIN_RUN_APPEAR_TIMEOUT  seconds to wait for the run to show up (300)
+#   WIN_POLL                seconds between looks (10)
 #------------------------------------------------------------------------
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 DRY_RUN=0
+ADD_WINDOWS=0
 REMOTE="${REMOTE:-origin}"
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY_RUN=1; shift ;;
         --remote)  REMOTE="$2"; shift 2 ;;
-        -h|--help) sed -n '2,33p' "$0"; exit 0 ;;
+        --add-windows) ADD_WINDOWS=1; shift ;;
+        -h|--help) sed -n '3,/^#-----/p' "$0" | sed '$d'; exit 0 ;;
         *) echo "publish-release: unknown argument '$1'" >&2; exit 1 ;;
     esac
 done
 
 die () { echo "publish-release: $*" >&2; exit 1; }
 say () { echo "==> $*"; }
+
+WIN_RUN_APPEAR_TIMEOUT="${WIN_RUN_APPEAR_TIMEOUT:-300}"
+WIN_POLL="${WIN_POLL:-10}"
 
 [ "$(uname -s)" = "Darwin" ] || die "this needs macOS - stapler and spctl are Apple's."
 
@@ -64,6 +99,17 @@ NOTES="$HERE/release-notes-$VERSION.md"
 TAG="v$VERSION"
 
 [ -f "$PKG" ]   || die "no package at $PKG - run build-release.sh first."
+
+# The Windows half: what the workflow uploads, and what the release calls it.
+WORKFLOW="$ROOT/.github/workflows/build.yml"
+WIN_VST3_ARTIFACT="$NAME-windows-vst3"
+WIN_SETUP_ARTIFACT="$NAME-windows-installer"
+WIN_ZIP="$NAME-$VERSION-windows-vst3.zip"
+WIN_SETUP="$NAME-$VERSION-windows-setup.exe"
+[ -f "$WORKFLOW" ] || die "no workflow at $WORKFLOW - the Windows build comes from it."
+grep -q -- "-windows-vst3" "$WORKFLOW" && grep -q -- "-windows-installer" "$WORKFLOW" || die \
+    "$WORKFLOW does not upload the -windows-vst3 and -windows-installer
+artifacts this script attaches."
 
 #--- gh first: nothing is pushed unless the release can follow it --------
 command -v gh >/dev/null || die "gh is not installed - see cli.github.com"
@@ -105,6 +151,20 @@ others="$(git -C "$ROOT" status --porcelain --untracked-files=no \
 $others
 Commit or stash them first."
 
+#--- Windows is built from what is pushed: it must be the same sources ----
+# Between the build commit and HEAD only files that go into NEITHER plug-in
+# may change: the notes (the checksum commit below is one such change), the
+# packaging (installer/ - the Windows installer script is built from HEAD),
+# CI, tests, tools and documentation. Anything else - source/, resource/,
+# CMakeLists.txt - would make the Windows build of HEAD a different
+# plug-in from the Mac package.
+later="$(git -C "$ROOT" diff --name-only "$built_commit" HEAD \
+         | grep -v -E '^(installer/|\.github/|tests/|tools/|docs/|[^/]+\.md$)' || true)"
+[ -z "$later" ] || die "commits after the build commit change more than the notes and packaging:
+$later
+The Windows build of HEAD would not be the sources of the Mac package.
+Rebuild the Mac package from HEAD (build-release.sh), then publish."
+
 #--- the tag, here and on GitHub -----------------------------------------
 # An annotated tag is listed twice: the tag object, and "^{}" - the commit
 # it points at. The commit is the one to compare; a lightweight tag has
@@ -118,6 +178,24 @@ commit $built_commit. A published tag is never moved: bump the version."
     fi
 else
     die "could not reach $REMOTE to check for an existing $TAG tag."
+fi
+
+#--- the release: new, or (--add-windows) the published one -------------
+repo="$(git -C "$ROOT" remote get-url "$REMOTE" | sed 's#.*github.com[:/]##; s#\.git$##')"
+if assets="$(gh release view "$TAG" --repo "$repo" --json assets --jq '.assets[].name' 2>/dev/null)"; then
+    [ "$ADD_WINDOWS" = 1 ] || die "release $TAG is already published on GitHub.
+To attach the Windows build to it, run: installer/publish-release.sh --add-windows"
+    printf '%s\n' "$assets" | grep -qx "$NAME-$VERSION.pkg" || die \
+        "release $TAG has no $NAME-$VERSION.pkg - it is not the release this package made."
+    if printf '%s\n' "$assets" | grep -qx -e "$WIN_ZIP" -e "$WIN_SETUP"; then
+        die "release $TAG already has a Windows file:
+$assets
+A published file is never replaced: bump the version."
+    fi
+    [ -n "$remote_commit" ] || die "release $TAG exists but its tag is not on $REMOTE."
+else
+    [ "$ADD_WINDOWS" = 0 ] || die "--add-windows: there is no release $TAG on GitHub to add to.
+Run without --add-windows to publish one."
 fi
 
 #--- it must be stapled, and Gatekeeper must accept it -------------------
@@ -166,11 +244,109 @@ if [ -n "$(git -C "$ROOT" status --porcelain "$NOTES")" ]; then
 fi
 
 branch="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD)"
+if [ "$DRY_RUN" = 1 ] && [ "$ADD_WINDOWS" = 1 ]; then
+    say "[dry run] would push $branch"
+    say "[dry run] would wait for the Windows build of $branch on GitHub Actions,"
+    echo "    download $WIN_VST3_ARTIFACT and $WIN_SETUP_ARTIFACT, check them,"
+    echo "    and run:"
+    echo "    gh release upload $TAG $WIN_ZIP $WIN_SETUP"
+    echo "    gh release edit $TAG --notes-file <the notes + the Windows checksums>"
+    echo
+    say "[dry run] nothing was pushed, tagged or published."
+    exit 0
+fi
 if [ "$DRY_RUN" = 1 ]; then
-    say "[dry run] would push $branch and tag $TAG at $built_commit"
-else
-    say "pushing $branch"
-    git -C "$ROOT" push "$REMOTE" "$branch"
+    say "[dry run] would push $branch"
+    say "[dry run] would wait for the Windows build of $branch on GitHub Actions,"
+    echo "    download $WIN_VST3_ARTIFACT and $WIN_SETUP_ARTIFACT, check them,"
+    echo "    and attach $WIN_ZIP and $WIN_SETUP"
+    say "[dry run] would then push tag $TAG at $built_commit"
+    say "[dry run] would run:"
+    echo "    gh release create $TAG \"$PKG\" $WIN_ZIP $WIN_SETUP \\"
+    echo "        --title \"$NAME $VERSION\" \\"
+    echo "        --notes-file <the notes + the Windows checksums>"
+    echo
+    say "[dry run] nothing was pushed, tagged or published."
+    exit 0
+fi
+
+say "pushing $branch"
+git -C "$ROOT" push "$REMOTE" "$branch"
+pushed="$(git -C "$ROOT" rev-parse HEAD)"
+
+#--- the Windows build of what was just pushed ---------------------------
+# BEFORE the tag: if Windows fails, nothing is tagged and nothing released;
+# fix it, bump the version, build and publish again.
+say "waiting for the Windows build of $pushed on GitHub Actions"
+run_id=""
+waited=0
+while :; do
+    run_id="$(gh run list --repo "$repo" --workflow build.yml --commit "$pushed" --event push \
+              --json databaseId --jq '.[0].databaseId // empty' 2>/dev/null || true)"
+    [ -n "$run_id" ] && break
+    [ "$waited" -ge "$WIN_RUN_APPEAR_TIMEOUT" ] && die \
+        "no Actions run of build.yml for $pushed after ${waited}s.
+Nothing is tagged. Check https://github.com/$repo/actions, then run this again."
+    sleep "$WIN_POLL"; waited=$((waited + WIN_POLL))
+done
+echo "    run $run_id: https://github.com/$repo/actions/runs/$run_id"
+gh run watch "$run_id" --repo "$repo" --exit-status --interval 30 >/dev/null || die \
+    "the Windows build failed (run $run_id). Nothing is tagged or released.
+See https://github.com/$repo/actions/runs/$run_id"
+say "the Windows build passed"
+
+WIN_DIR="$(mktemp -d)"
+trap 'rm -rf "$WIN_DIR"' EXIT
+gh run download "$run_id" --repo "$repo" -n "$WIN_VST3_ARTIFACT" -D "$WIN_DIR/vst3" || die \
+    "could not download $WIN_VST3_ARTIFACT from run $run_id."
+gh run download "$run_id" --repo "$repo" -n "$WIN_SETUP_ARTIFACT" -D "$WIN_DIR/setup" || die \
+    "could not download $WIN_SETUP_ARTIFACT from run $run_id."
+
+# The plug-in: a bundle FOLDER whose DLL carries the bundle's own name.
+dll="$WIN_DIR/vst3/$NAME.vst3/Contents/x86_64-win/$NAME.vst3"
+[ -f "$dll" ] || die "the $WIN_VST3_ARTIFACT artifact has no $NAME.vst3/Contents/x86_64-win/$NAME.vst3:
+$(cd "$WIN_DIR/vst3" && find . | head -20)"
+# The installer: named from PLUGIN_VERSION by the workflow, so its name
+# says which version Actions built.
+[ -f "$WIN_DIR/setup/$WIN_SETUP" ] || die "the $WIN_SETUP_ARTIFACT artifact has no $WIN_SETUP - Actions built:
+$(ls "$WIN_DIR/setup")"
+
+( cd "$WIN_DIR/vst3" && zip -q -r -X "$WIN_DIR/$WIN_ZIP" "$NAME.vst3" ) || die "could not zip the Windows plug-in."
+cp "$WIN_DIR/setup/$WIN_SETUP" "$WIN_DIR/$WIN_SETUP"
+zip_sha="$(shasum -a 256 "$WIN_DIR/$WIN_ZIP" | awk '{print $1}')"
+setup_sha="$(shasum -a 256 "$WIN_DIR/$WIN_SETUP" | awk '{print $1}')"
+say "Windows files, from run $run_id:"
+echo "    $WIN_ZIP    $zip_sha"
+echo "    $WIN_SETUP  $setup_sha"
+
+# The release text: the notes, plus the Windows checksums.
+RELEASE_NOTES="$WIN_DIR/release-notes.md"
+{
+    cat "$NOTES"
+    echo
+    echo "## Windows checksums"
+    echo
+    echo "Built by GitHub Actions from the same sources"
+    echo "([run $run_id](https://github.com/$repo/actions/runs/$run_id)):"
+    echo
+    echo '```'
+    echo "$WIN_ZIP  SHA-256: $zip_sha"
+    echo "$WIN_SETUP  SHA-256: $setup_sha"
+    echo '```'
+} > "$RELEASE_NOTES"
+
+#--- --add-windows: attach to the release that is already published ------
+if [ "$ADD_WINDOWS" = 1 ]; then
+    say "attaching the Windows files to release $TAG"
+    gh release upload "$TAG" "$WIN_DIR/$WIN_ZIP" "$WIN_DIR/$WIN_SETUP" --repo "$repo"
+    gh release edit "$TAG" --repo "$repo" --notes-file "$RELEASE_NOTES"
+    echo
+    say "added"
+    echo
+    echo "      https://github.com/$repo/releases/tag/$TAG"
+    echo "      https://github.com/$repo/releases/download/$TAG/$WIN_ZIP"
+    echo "      https://github.com/$repo/releases/download/$TAG/$WIN_SETUP"
+    exit 0
 fi
 
 # THE TAG NAMES THE COMMIT THE BINARY CAME FROM, not HEAD - the checksum
@@ -181,42 +357,31 @@ if git -C "$ROOT" rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
         "tag $TAG already exists and points at $existing, not at the build
 commit $built_commit. Bump the version rather than moving a published tag."
     say "tag $TAG already exists at the right commit"
+    git -C "$ROOT" push "$REMOTE" "$TAG"
 else
-    if [ "$DRY_RUN" = 1 ]; then
-        say "[dry run] would create tag $TAG at $built_commit"
-    else
-        git -C "$ROOT" tag -a "$TAG" -m "$NAME $VERSION" "$built_commit"
-        git -C "$ROOT" push "$REMOTE" "$TAG"
-        say "tagged $built_commit as $TAG"
-    fi
+    git -C "$ROOT" tag -a "$TAG" -m "$NAME $VERSION" "$built_commit"
+    git -C "$ROOT" push "$REMOTE" "$TAG"
+    say "tagged $built_commit as $TAG"
 fi
 
 #--- the release ---------------------------------------------------------
-if [ "$DRY_RUN" = 1 ]; then
-    say "[dry run] would run:"
-    echo "    gh release create $TAG \"$PKG\" \\"
-    echo "        --title \"$NAME $VERSION\" \\"
-    echo "        --notes-file \"$NOTES\""
-    echo
-    say "[dry run] nothing was pushed, tagged or published."
-    exit 0
-fi
-
 say "creating the release"
-gh release create "$TAG" "$PKG" \
+gh release create "$TAG" "$PKG" "$WIN_DIR/$WIN_ZIP" "$WIN_DIR/$WIN_SETUP" \
+    --repo "$repo" \
     --title "$NAME $VERSION" \
-    --notes-file "$NOTES"
+    --notes-file "$RELEASE_NOTES"
 
 echo
 say "published"
-repo="$(git -C "$ROOT" remote get-url "$REMOTE" | sed 's#.*github.com[:/]##; s#\.git$##')"
 echo
-echo "    The .pkg is a RELEASE ASSET. It appears nowhere in the repository's"
-echo "    file listing - it is under Releases:"
+echo "    The files are RELEASE ASSETS. They appear nowhere in the repository's"
+echo "    file listing - they are under Releases:"
 echo
 echo "      https://github.com/$repo/releases/tag/$TAG"
 echo "      https://github.com/$repo/releases/download/$TAG/$NAME-$VERSION.pkg"
+echo "      https://github.com/$repo/releases/download/$TAG/$WIN_ZIP"
+echo "      https://github.com/$repo/releases/download/$TAG/$WIN_SETUP"
 echo
-echo "    Download it from that URL in a browser and install from the download."
+echo "    Download the .pkg from that URL in a browser and install from the download."
 echo "    That is the only honest Gatekeeper test: a browser sets the quarantine"
 echo "    attribute, curl and scp do not."
