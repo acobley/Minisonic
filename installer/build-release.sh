@@ -213,6 +213,6 @@ if [ "$UNSIGNED" -eq 1 ]; then
 	echo "    UNSIGNED. Fine on this Mac; Gatekeeper refuses it if it is downloaded."
 else
 	echo "    Next:  installer/verify-install.sh   (after installing it here)"
-	echo "           then tag $TAG at $(cat "$HERE/.built-from") and attach the pkg"
+	echo "           then tag $TAG at $(sed -n "s/^commit=//p" "$HERE/.built-from" | cut -c1-7) and attach the pkg"
 	echo "           to a GitHub Release."
 fi
