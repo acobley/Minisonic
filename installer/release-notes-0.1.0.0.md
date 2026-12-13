@@ -130,7 +130,7 @@ sudo rm -rf /Library/Audio/Plug-Ins/Components/Minisonic.component
 ## Checksum
 
 ```
-SHA-256: <paste from: shasum -a 256 Minisonic-0.1.0.0.pkg>
+SHA-256: 32c57c15c9d5d4203933c7a5c2b6c6942b9c5b212de75ea763ff5a3736500135
 ```
 
 ---
