@@ -16,6 +16,10 @@ namespace {
 /** Knob smoothing: a 10 ms time constant. Long enough that a jump in a
     level is not a click, short enough that a dial feels connected. */
 constexpr double kSmoothSeconds = 0.010;
+// A patch cable moved from the host (or the panel) crossfades between its
+// old and new source over this long: short enough to sound like a switch,
+// long enough not to click.
+constexpr double kPatchFadeSeconds = 0.005;
 
 /** THE VU METER (IEC 60268-17): a needle that, from rest, reaches 99 % of
     a step in 300 ms and overshoots by about 1.5 % - a second-order
@@ -311,6 +315,7 @@ MinisonicDsp::MinisonicDsp ()
 		mNoiseUp1[ch].design (kHalfBand1Transition);
 		mNoiseUp2[ch].design (kHalfBand2Transition);
 	}
+	std::fill (std::begin (mFade), std::end (mFade), 1.0);   // no cable on its way
 	for (int i = 0; i < kParamCount; ++i)
 		setParam (kParams[i].id, kParams[i].toInternal (kParams[i].defaultNormalized ()));
 	setSampleRate (44100.0);
@@ -366,6 +371,7 @@ void MinisonicDsp::applyRate ()
 	mSmoothCoeff = 1.0 - std::exp (-1.0 / (kSmoothSeconds * mSampleRate));
 	mDriftSmoothCoeff = 1.0 - std::exp (-1.0 / (kWanderSmoothSeconds * mSampleRate));
 	mCouplingR = std::exp (-2.0 * 3.14159265358979323846 * kCouplingHz / mSampleRate);
+	mFadeStep = 1.0 / (kPatchFadeSeconds * mSampleRate);
 	updateEsCoeffs (mEs[0]);
 	updateEsCoeffs (mEs[1]);
 	updatePortCoeff ();
@@ -456,6 +462,9 @@ void MinisonicDsp::reset ()
 		es.gate = GateReader ();
 	}
 	std::fill (std::begin (mJack), std::end (mJack), 0.0);
+	// Any cable still sliding arrives now.
+	std::fill (std::begin (mFade), std::end (mFade), 1.0);
+	mFading = 0;
 
 	// The oversampling filters' memories, as a QUALITY change clears them.
 	mUp1.clear ();
@@ -517,7 +526,7 @@ void MinisonicDsp::setParam (ParamID id, double v)
 {
 	if (isPatchParam (id))
 	{
-		setPatch (jackOfPatchParam (id), sourceJackOfPosition (static_cast<int> (v)));
+		setPatch (jackOfPatchParam (id), sourceJackOfPosition (static_cast<int> (v)), true);
 		return;
 	}
 
@@ -587,13 +596,55 @@ void MinisonicDsp::setParam (ParamID id, double v)
 }
 
 //------------------------------------------------------------------------
-void MinisonicDsp::setPatch (int to, int from)
+void MinisonicDsp::setPatch (int to, int from, bool crossfade)
 {
 	if (!isInputJack (to))
 		return;
 	if (!(from == kJackNone || isOutputJack (from)))
 		from = kJackNone;
+	if (from == mSource[to])
+		return;
+	const bool wasFading = mFade[to] < 1.0;
+	if (crossfade)
+	{
+		// From where it is NOW. A cable moved again mid-slide (a fast sweep
+		// through the sources) starts from the value it had reached, held,
+		// so the input never jumps however fast the cable moves.
+		if (wasFading)
+		{
+			mOldHeld[to] = readInput (to);
+			mOldIsHeld[to] = true;
+		}
+		else
+		{
+			mOldSource[to] = mSource[to];
+			mOldIsHeld[to] = false;
+		}
+		mFade[to] = 0.0;
+		if (!wasFading)
+			++mFading;
+	}
+	else if (wasFading)
+	{
+		mFade[to] = 1.0;
+		--mFading;
+	}
 	mSource[to] = from;
+}
+
+void MinisonicDsp::advancePatchFades ()
+{
+	for (int j = 0; j < kNumJacks && mFading > 0; ++j)
+	{
+		if (mFade[j] >= 1.0)
+			continue;
+		mFade[j] += mFadeStep;
+		if (mFade[j] >= 1.0)
+		{
+			mFade[j] = 1.0;
+			--mFading;
+		}
+	}
 }
 
 int MinisonicDsp::patchSource (int to) const
@@ -602,12 +653,23 @@ int MinisonicDsp::patchSource (int to) const
 }
 
 //------------------------------------------------------------------------
-double MinisonicDsp::readInput (int jack) const
+double MinisonicDsp::sourceValue (int src) const
 {
-	const int src = mSource[jack];
 	if (src == kJackNone)
 		return 0.0;
 	return isPassiveOutput (src) ? passiveValue (src) : mJack[src];
+}
+
+double MinisonicDsp::readInput (int jack) const
+{
+	const double v = sourceValue (mSource[jack]);
+	const double f = mFade[jack];
+	if (f >= 1.0)
+		return v;
+	// An equal-gain slide: a cable is a CV as often as audio, and a CV must
+	// arrive at exactly its value, not dip in the middle.
+	const double old = mOldIsHeld[jack] ? mOldHeld[jack] : sourceValue (mOldSource[jack]);
+	return v * f + old * (1.0 - f);
 }
 
 //------------------------------------------------------------------------
@@ -946,6 +1008,8 @@ void MinisonicDsp::tick (double extIn, double whiteIn, double gaussIn, double& o
 	// The top of every frequency range follows the HOST's rate, so HIGH
 	// QUALITY plays the same notes and filter settings as LOW.
 	const double maxHz = kMaxFreqFraction * mHostRate;
+	if (mFading > 0)
+		advancePatchFades ();
 
 	{
 		//---- KEYBOARD --------------------------------------------------

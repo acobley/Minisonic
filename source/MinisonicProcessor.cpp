@@ -33,6 +33,7 @@ MinisonicProcessor::MinisonicProcessor ()
 	setControllerClass (kMinisonicControllerUID);
 	for (int i = 0; i < kParamCount; ++i)
 		mNormalized[i] = kParams[i].defaultNormalized ();
+	std::fill (std::begin (mPendingParam), std::end (mPendingParam), -1.0);
 }
 
 //------------------------------------------------------------------------
@@ -111,6 +112,8 @@ tresult PLUGIN_API MinisonicProcessor::setActive (TBool state)
 {
 	if (state)
 	{
+		applyPendingSwitches ();   // anything still waiting lands now
+		clearPendingSwitches ();
 		mDsp.reset ();
 		mLastLamp[0] = mLastLamp[1] = mLastLamp[2] = -1.0;
 		sendAudioSettings ();
@@ -205,6 +208,120 @@ void MinisonicProcessor::applyParam (ParamID id, double normalized)
 }
 
 //------------------------------------------------------------------------
+void MinisonicProcessor::queueParam (ParamID id, double normalized)
+{
+	if (id == kBypass)
+	{
+		const int want = (normalized >= 0.5) ? 1 : 0;
+		// Already there (and nothing on its way to change it): nothing to do.
+		mPendingBypass = (want == (mBypass ? 1 : 0)) ? -1 : want;
+		return;
+	}
+	if (id == kProgram)
+	{
+		mPendingPreset = presetIndexFromNormalized (normalized);
+		// The preset overwrites anything that was waiting for it.
+		if (mAnyPendingParam)
+			for (int i = 0; i < kParamCount; ++i)
+				if (!isGlobalSetting (static_cast<ParamID> (i)))
+					mPendingParam[i] = -1.0;
+		return;
+	}
+	if (id == kQuality)
+	{
+		// Only a real change waits for a fade: automation repeats a value
+		// every block, and each repeat would be a 10 ms dip.
+		const double now = (mPendingQuality >= 0.0) ? mPendingQuality : mNormalized[kQuality];
+		if ((normalized >= 0.5) != (now >= 0.5))
+			mPendingQuality = normalized;
+		else if (mPendingQuality < 0.0)
+			mNormalized[kQuality] = normalized;   // the same setting: just remember it
+		return;
+	}
+	if (mPendingPreset >= 0 && isTableParam (id))
+	{
+		mPendingParam[id] = normalized;
+		mAnyPendingParam = true;
+		return;
+	}
+	applyParam (id, normalized);
+}
+
+void MinisonicProcessor::applyPendingSwitches ()
+{
+	if (mPendingBypass >= 0)
+		mBypass = (mPendingBypass != 0);
+	if (mPendingPreset >= 0)
+		applyPreset (mPendingPreset);
+	if (mPendingQuality >= 0.0)
+		applyParam (kQuality, mPendingQuality);
+	if (mAnyPendingParam)
+		for (int i = 0; i < kParamCount; ++i)
+			if (mPendingParam[i] >= 0.0)
+			{
+				applyParam (static_cast<ParamID> (i), mPendingParam[i]);
+				mPendingParam[i] = -1.0;
+			}
+	mPendingBypass = -1;
+	mPendingPreset = -1;
+	mPendingQuality = -1.0;
+	mAnyPendingParam = false;
+}
+
+void MinisonicProcessor::clearPendingSwitches ()
+{
+	mPendingBypass = -1;
+	mPendingPreset = -1;
+	mPendingQuality = -1.0;
+	std::fill (std::begin (mPendingParam), std::end (mPendingParam), -1.0);
+	mAnyPendingParam = false;
+	mSwitchGain = mBypass ? 0.0 : 1.0;
+}
+
+//------------------------------------------------------------------------
+void MinisonicProcessor::renderFaded (float* left, float* right, int n, const float* ext)
+{
+	const double step = 1.0 / std::max (1.0, kSwitchFadeSeconds * mSampleRate);
+	int done = 0;
+	while (done < n)
+	{
+		if (switchPending () && mSwitchGain <= 0.0)
+			applyPendingSwitches ();
+		const double target = (switchPending () || mBypass) ? 0.0 : 1.0;
+		float* const l = left + done;
+		float* const r = right + done;
+		const int remaining = n - done;
+
+		if (target == 0.0 && mSwitchGain <= 0.0)
+		{
+			// AN INSTRUMENT'S BYPASS IS SILENCE, not a dry path. The engine
+			// stands still while bypassed.
+			std::fill (l, l + remaining, 0.f);
+			std::fill (r, r + remaining, 0.f);
+			return;
+		}
+
+		int m = remaining;
+		if (mSwitchGain != target)
+			m = std::min (m, static_cast<int> (std::ceil (std::fabs (target - mSwitchGain) / step - 1e-9)));
+		m = std::max (m, 1);
+		mDsp.render (l, r, m, ext ? ext + done : nullptr);
+		if (mSwitchGain != target || target != 1.0)
+		{
+			for (int i = 0; i < m; ++i)
+			{
+				mSwitchGain = (target > mSwitchGain) ? std::min (target, mSwitchGain + step)
+				                                     : std::max (target, mSwitchGain - step);
+				const float g = static_cast<float> (mSwitchGain);
+				l[i] *= g;
+				r[i] *= g;
+			}
+		}
+		done += m;
+	}
+}
+
+//------------------------------------------------------------------------
 void MinisonicProcessor::writeOutput (ProcessData& data, int32 offset, int32 numSamples)
 {
 	if (data.numOutputs < 1 || data.outputs[0].numChannels < kChannelCount || numSamples <= 0)
@@ -258,10 +375,7 @@ tresult PLUGIN_API MinisonicProcessor::process (ProcessData& data)
 				const ParamID id = queue->getParameterId ();
 				if ((id == kProgram) != (pass == 0))
 					continue;
-				if (id == kProgram)
-					applyPreset (presetIndexFromNormalized (value));
-				else
-					applyParam (id, value);
+				queueParam (id, value);
 			}
 		}
 	}
@@ -329,23 +443,14 @@ tresult PLUGIN_API MinisonicProcessor::process (ProcessData& data)
 
 		float* const left  = mScratch.data ();
 		float* const right = mScratch.data () + length;
-		if (mBypass)
-		{
-			// AN INSTRUMENT'S BYPASS IS SILENCE, not a dry path.
-			std::fill (left, left + length, 0.f);
-			std::fill (right, right + length, 0.f);
-		}
-		else
-		{
-			mDsp.render (left, right, length, haveExt ? mExtScratch.data () + position : nullptr);
-		}
+		renderFaded (left, right, length, haveExt ? mExtScratch.data () + position : nullptr);
 		writeOutput (data, position, length);
 		position = end;
 	}
 
 	// Never flagged silent unless bypassed: a patch can drone with no key,
 	// and a bus flagged silent that is not is far worse than the reverse.
-	data.outputs[0].silenceFlags = mBypass ? 3 : 0;
+	data.outputs[0].silenceFlags = (mBypass && mSwitchGain <= 0.0) ? 3 : 0;
 
 	mSamplesSinceLamp += numSamples;
 	publishLamps (data);
@@ -391,11 +496,34 @@ tresult PLUGIN_API MinisonicProcessor::getState (IBStream* state)
 	IBStreamer streamer (state, kLittleEndian);
 	streamer.writeInt32 (kStateVersion);
 	streamer.writeInt32 (kNumParams);
+	// What the host has ASKED FOR, including a switch still waiting for its
+	// fade (renderFaded): the state must not lag the controller by 5 ms.
+	double values[kNumParams];
+	std::copy (std::begin (mNormalized), std::end (mNormalized), values);
+	int program = mProgram;
+	if (mPendingPreset >= 0)
+	{
+		double preset[kNumParams];
+		if (factoryPresetValues (mPendingPreset, preset))
+		{
+			program = mPendingPreset;
+			for (int i = 0; i < kParamCount; ++i)
+				if (!isGlobalSetting (static_cast<ParamID> (i)))
+					values[i] = preset[i];
+		}
+	}
+	if (mPendingQuality >= 0.0)
+		values[kQuality] = mPendingQuality;
+	for (int i = 0; i < kParamCount; ++i)
+		if (mPendingParam[i] >= 0.0)
+			values[i] = mPendingParam[i];
+	const bool bypass = (mPendingBypass >= 0) ? (mPendingBypass != 0) : mBypass;
+
 	// NORMALISED: a plain range may change between versions.
 	for (int i = 0; i < kParamCount; ++i)
-		streamer.writeDouble (mNormalized[i]);
-	streamer.writeInt32 (mBypass ? 1 : 0);
-	streamer.writeInt32 (mProgram);   // the preset's NAME, for the host's menu
+		streamer.writeDouble (values[i]);
+	streamer.writeInt32 (bypass ? 1 : 0);
+	streamer.writeInt32 (program);   // the preset's NAME, for the host's menu
 	return kResultOk;
 }
 
@@ -417,6 +545,7 @@ tresult PLUGIN_API MinisonicProcessor::setState (IBStream* state)
 	for (int i = 0; i < kParamCount; ++i)
 		applyParam (kParams[i].id, kParams[i].defaultNormalized ());
 	mBypass = false;
+	clearPendingSwitches ();
 
 	for (int32 i = 0; i < count; ++i)
 	{

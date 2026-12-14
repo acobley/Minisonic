@@ -87,6 +87,29 @@ private:
 
 	double mSampleRate = 44100.0;
 	bool   mBypass = false;
+
+	/** SWITCHES THAT CANNOT GLIDE - BYPASS, a factory preset (it resets the
+	    engine), QUALITY (it clears the resamplers) - would each be a step in
+	    the output. So they wait: the output fades to silence over
+	    kSwitchFadeSeconds, the change is made at zero, and it fades back in
+	    (unless now bypassed). Anything else that arrives while a preset is
+	    waiting waits with it, so it lands after the preset, as before. */
+	static constexpr double kSwitchFadeSeconds = 0.005;
+	double mSwitchGain = 1.0;            // 0..1, on the output
+	int    mPendingBypass = -1;          // -1 none, else 0/1
+	int    mPendingPreset = -1;          // -1 none, else the index
+	double mPendingQuality = -1.0;       // -1 none, else normalised
+	double mPendingParam[kNumParams];    // < 0: none
+	bool   mAnyPendingParam = false;
+	bool   switchPending () const { return mPendingBypass >= 0 || mPendingPreset >= 0 || mPendingQuality >= 0.0; }
+	/** Make every waiting change, at zero gain. */
+	void   applyPendingSwitches ();
+	/** Forget every waiting change, gain to 1 (after setState/setActive). */
+	void   clearPendingSwitches ();
+	/** Take one host parameter change, holding a switch back for its fade. */
+	void   queueParam (Steinberg::Vst::ParamID id, double normalized);
+	/** Render n samples into left/right, with the switch fade applied. */
+	void   renderFaded (float* left, float* right, int n, const float* ext);
 	int    mProgram = 0;           // the last factory preset chosen, for the state
 	void   applyPreset (int index);
 

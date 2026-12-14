@@ -97,8 +97,11 @@ public:
 	void setParam (ParamID id, double internal);
 
 	/** Plug receiving jack `to` (an input or a mult jack) into source
-	    jack `from` (an output or a mult jack; 0 unplugs). */
-	void setPatch (int to, int from);
+	    jack `from` (an output or a mult jack; 0 unplugs). At once, unless
+	    `crossfade`: then the input slides from its old source to the new
+	    one over kPatchFadeSeconds, so moving a cable does not click (the
+	    host's patch parameters come this way, through setParam). */
+	void setPatch (int to, int from, bool crossfade = false);
 	int  patchSource (int to) const;
 
 	void noteOn (int pitch);
@@ -227,6 +230,16 @@ private:
 
 	// ---- the patch: source jack for each receiving jack ----
 	int mSource[kNumJacks] = {};
+	// A cable being moved: the source it came from, and how far it has
+	// gone, 0..1 (1 = done). mFading counts the jacks still on their way.
+	int    mOldSource[kNumJacks] = {};
+	double mOldHeld[kNumJacks] = {};      // when moved again mid-slide: where it was
+	bool   mOldIsHeld[kNumJacks] = {};
+	double mFade[kNumJacks] = {};
+	int    mFading = 0;
+	double mFadeStep = 0.0;   // per internal sample
+	double sourceValue (int src) const;
+	void   advancePatchFades ();
 
 	// ---- jack values (outputs written each sample) ----
 	double mJack[kNumJacks] = {};

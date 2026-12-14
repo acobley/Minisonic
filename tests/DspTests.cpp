@@ -1708,6 +1708,46 @@ void testTestRigFindings ()
 	check (std::fabs (pass) < 0.1 && stop < -78.0, "guard low-pass flat in the pass band, 78 dB down at Nyquist");
 }
 
+//------------------------------------------------------------------------
+// TestRig, 14 Dec 2026: moving a patch cable from the host clicked - the
+// input jumped from its old source to its new one in a sample. Through
+// setParam a cable now slides over 5 ms; setPatch (the tests' own way)
+// is still instant.
+void testPatchCrossfade ()
+{
+	std::printf ("\n-- moving a cable does not click (TestRig, 14 Dec 2026)\n");
+	constexpr double sr = 44100.0;
+	auto worstStep = [&] (bool viaParam) {
+		MinisonicDsp dsp;
+		dsp.setSampleRate (sr);
+		unplugAll (dsp);
+		dsp.setPatch (kJackPan1, kJackKbdCv1);   // a DC level straight out
+		dsp.reset ();
+		dsp.noteOn (45);                         // two octaves under A4: -2 V
+		float l = 0.f, r = 0.f, lastL = 0.f;
+		renderProbe (dsp, static_cast<int> (0.2 * sr), [&] (float a, float) { lastL = a; });
+		if (viaParam)
+			dsp.setParam (static_cast<ParamID> (patchParamOfJack (kJackPan1)), positionOfSourceJack (kJackNone));
+		else
+			dsp.setPatch (kJackPan1, kJackNone);
+		double worst = 0.0;
+		for (int i = 0; i < static_cast<int> (0.05 * sr); ++i)
+		{
+			dsp.render (&l, &r, 1);
+			worst = std::max (worst, static_cast<double> (std::fabs (l - lastL)));
+			lastL = l;
+		}
+		return std::make_pair (worst, static_cast<double> (std::fabs (l)));
+	};
+	const auto hard = worstStep (false);
+	const auto soft = worstStep (true);
+	std::printf ("      unplugging a DC cable: largest one-sample step %.4f at once, %.5f through setParam\n",
+	             hard.first, soft.first);
+	check (hard.first > 0.05, "setPatch is still instant (the test is measuring something)");
+	check (soft.first < hard.first / 50.0, "a cable moved through setParam slides: no step");
+	check (soft.second < 1e-3, "and it arrives: the unplugged input reads 0 after the slide");
+}
+
 int main ()
 {
 	testParamTable ();
@@ -1732,6 +1772,7 @@ int main ()
 	testDenormals ();
 	testExtInLevel ();
 	testTestRigFindings ();
+	testPatchCrossfade ();
 	testHeaderAndAbout ();
 	std::printf ("\n%s: %d failure(s)\n", gFailures ? "FAILED" : "ALL PASSED", gFailures);
 	return gFailures;
