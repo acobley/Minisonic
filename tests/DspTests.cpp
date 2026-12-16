@@ -1746,6 +1746,31 @@ void testPatchCrossfade ()
 	check (hard.first > 0.05, "setPatch is still instant (the test is measuring something)");
 	check (soft.first < hard.first / 50.0, "a cable moved through setParam slides: no step");
 	check (soft.second < 1e-3, "and it arrives: the unplugged input reads 0 after the slide");
+
+	// A cable swept through every source in 20 ms (TestRig's fast sweep)
+	// waits for it to stop, so it never passes through the DC ones.
+	{
+		MinisonicDsp dsp;
+		dsp.setSampleRate (sr);
+		unplugAll (dsp);
+		dsp.reset ();
+		dsp.noteOn (45);
+		const ParamID pan1 = static_cast<ParamID> (patchParamOfJack (kJackPan1));
+		const int perStep = static_cast<int> (0.020 * sr / kNumSourcePositions);
+		double peak = 0.0;
+		float l = 0.f, r = 0.f;
+		for (int p = 0; p < kNumSourcePositions; ++p)
+		{
+			dsp.setParam (pan1, p);
+			for (int i = 0; i < perStep; ++i)
+			{
+				dsp.render (&l, &r, 1);
+				peak = std::max (peak, static_cast<double> (std::fabs (l)));
+			}
+		}
+		std::printf ("      PAN 1 swept through all %d sources in 20 ms: output peaks at %.4f\n", kNumSourcePositions, peak);
+		check (peak < 1e-3, "a cable swept fast through the sources does not pass through them");
+	}
 }
 
 int main ()

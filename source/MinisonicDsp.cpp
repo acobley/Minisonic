@@ -20,6 +20,13 @@ constexpr double kSmoothSeconds = 0.010;
 // old and new source over this long: short enough to sound like a switch,
 // long enough not to click.
 constexpr double kPatchFadeSeconds = 0.005;
+// And before it starts to slide, it waits this long for the cable to stop
+// moving. A cable swept through the sources (an automation ramp across all
+// 26) would otherwise pass through every one on the way, KBD CV and the
+// envelopes' DC included, and hit the rails. Each move restarts the wait,
+// so a sweep holds the input where it was and then slides once to where
+// the cable ends up.
+constexpr double kPatchSettleSeconds = 0.003;
 
 /** THE VU METER (IEC 60268-17): a needle that, from rest, reaches 99 % of
     a step in 300 ms and overshoots by about 1.5 % - a second-order
@@ -620,7 +627,7 @@ void MinisonicDsp::setPatch (int to, int from, bool crossfade)
 			mOldSource[to] = mSource[to];
 			mOldIsHeld[to] = false;
 		}
-		mFade[to] = 0.0;
+		mFade[to] = -kPatchSettleSeconds / kPatchFadeSeconds;   // below 0: still waiting
 		if (!wasFading)
 			++mFading;
 	}
@@ -663,9 +670,9 @@ double MinisonicDsp::sourceValue (int src) const
 double MinisonicDsp::readInput (int jack) const
 {
 	const double v = sourceValue (mSource[jack]);
-	const double f = mFade[jack];
-	if (f >= 1.0)
+	if (mFade[jack] >= 1.0)
 		return v;
+	const double f = std::max (0.0, mFade[jack]);
 	// An equal-gain slide: a cable is a CV as often as audio, and a CV must
 	// arrive at exactly its value, not dip in the middle.
 	const double old = mOldIsHeld[jack] ? mOldHeld[jack] : sourceValue (mOldSource[jack]);
