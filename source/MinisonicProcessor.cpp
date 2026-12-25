@@ -24,7 +24,8 @@ namespace Minisonic {
     parameters loads, and the rest take their defaults. That is what
     "append, never insert" buys. Version 2 (6 Dec 2026): the patch
     parameters' positions grew from 22 to 26; a version-1 stream's patch
-    values are rescaled by migrateNormalized. kStateVersion is in
+    values are rescaled by migrateNormalized. Version 3 (25 Dec 2026): 26
+    to 27, for the MOD WHEEL jack, likewise. kStateVersion is in
     MinisonicParams.h so the controller and the tests share it. */
 
 //------------------------------------------------------------------------
@@ -197,6 +198,17 @@ void MinisonicProcessor::applyParam (ParamID id, double normalized)
 	if (id == kBypass)
 	{
 		mBypass = (normalized >= 0.5);
+		return;
+	}
+	// The wheels: not in the table and not in the state (see kPitchBendWheel).
+	if (id == kPitchBendWheel)
+	{
+		mDsp.setPitchBend (bendOf (normalized));
+		return;
+	}
+	if (id == kModWheel)
+	{
+		mDsp.setModWheel (std::clamp (normalized, 0.0, 1.0));
 		return;
 	}
 	if (!isTableParam (id))
@@ -373,6 +385,8 @@ tresult PLUGIN_API MinisonicProcessor::process (ProcessData& data)
 				if (points <= 0 || queue->getPoint (points - 1, offset, value) != kResultTrue)
 					continue;
 				const ParamID id = queue->getParameterId ();
+				if (id == kPitchBendWheel || id == kModWheel)
+					continue;   // played, not set: with the notes, below
 				if ((id == kProgram) != (pass == 0))
 					continue;
 				queueParam (id, value);
@@ -383,7 +397,9 @@ tresult PLUGIN_API MinisonicProcessor::process (ProcessData& data)
 	const int32 numSamples = data.numSamples;
 
 	// The notes, with offsets, SORTED: nothing in the spec promises order.
-	struct NoteEvent { int32 offset; int16 pitch; bool on; };
+	// The wheels go in the same list, EVERY point of theirs: taking only a
+	// block's last one would make a bend a staircase at big block sizes.
+	struct NoteEvent { int32 offset; int16 pitch; bool on; ParamID wheel; double value; };   // wheel 0: a note
 	NoteEvent events[kMaxEventsPerBlock];
 	int eventCount = 0;
 
@@ -412,14 +428,60 @@ tresult PLUGIN_API MinisonicProcessor::process (ProcessData& data)
 			events[eventCount++] = n;
 		}
 	}
+	// The wheels after the notes, so a flood of controller data can never
+	// push a note out; if it does not all fit, each wheel's last point wins.
+	double wheelEnd[2] = { -1.0, -1.0 };
+	if (IParameterChanges* changes = data.inputParameterChanges)
+	{
+		const int32 count = changes->getParameterCount ();
+		for (int32 i = 0; i < count; ++i)
+		{
+			IParamValueQueue* queue = changes->getParameterData (i);
+			if (queue == nullptr)
+				continue;
+			const ParamID id = queue->getParameterId ();
+			if (id != kPitchBendWheel && id != kModWheel)
+				continue;
+			const int32 points = queue->getPointCount ();
+			for (int32 p = 0; p < points; ++p)
+			{
+				int32 offset = 0;
+				ParamValue value = 0.0;
+				if (queue->getPoint (p, offset, value) != kResultTrue)
+					continue;
+				wheelEnd[id == kModWheel ? 1 : 0] = value;
+				if (eventCount >= kMaxEventsPerBlock)
+					continue;
+				NoteEvent n {};
+				n.offset = std::max<int32> (0, std::min<int32> (offset, std::max<int32> (0, numSamples - 1)));
+				n.wheel = id;
+				n.value = value;
+				events[eventCount++] = n;
+			}
+		}
+	}
 	std::stable_sort (events, events + eventCount,
 	                  [] (const NoteEvent& a, const NoteEvent& b) { return a.offset < b.offset; });
+
+	auto play = [this] (const NoteEvent& e) {
+		if (e.wheel != 0)
+			applyParam (e.wheel, e.value);
+		else if (e.on)
+			mDsp.noteOn (e.pitch);
+		else
+			mDsp.noteOff (e.pitch);
+	};
+	auto settleWheels = [this, &wheelEnd] {
+		if (wheelEnd[0] >= 0.0) applyParam (kPitchBendWheel, wheelEnd[0]);
+		if (wheelEnd[1] >= 0.0) applyParam (kModWheel, wheelEnd[1]);
+	};
 
 	if (numSamples <= 0 || data.numOutputs < 1)
 	{
 		// A key released in an empty block must still release.
 		for (int i = 0; i < eventCount; ++i)
-			events[i].on ? mDsp.noteOn (events[i].pitch) : mDsp.noteOff (events[i].pitch);
+			play (events[i]);
+		settleWheels ();
 		return kResultOk;
 	}
 
@@ -434,10 +496,7 @@ tresult PLUGIN_API MinisonicProcessor::process (ProcessData& data)
 	while (position < numSamples)
 	{
 		while (next < eventCount && events[next].offset <= position)
-		{
-			const NoteEvent& e = events[next++];
-			e.on ? mDsp.noteOn (e.pitch) : mDsp.noteOff (e.pitch);
-		}
+			play (events[next++]);
 		const int32 end = (next < eventCount) ? events[next].offset : numSamples;
 		const int32 length = end - position;
 
@@ -447,6 +506,7 @@ tresult PLUGIN_API MinisonicProcessor::process (ProcessData& data)
 		writeOutput (data, position, length);
 		position = end;
 	}
+	settleWheels ();
 
 	// Never flagged silent unless bypassed: a patch can drone with no key,
 	// and a bus flagged silent that is not is far worse than the reverse.

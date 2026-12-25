@@ -139,6 +139,9 @@ const ParamDef kParams[kNumParams] = {
 
 	// EXT IN LEVEL: Off (-48) to +6 dB, 0 dB by default.
 	{kExtInLevel,    "Ext In Level",       "dB",  ParamType::Float, -48.,   6.,      0.,      -48.,    6.,     0},
+
+	// BEND: the pitch-bend wheel's range, in whole semitones (octaves inside).
+	{kKbdBend,       "KBD Bend Range",     "st",  ParamType::Float, 0.,     12.,     2.,      0.,      1.,     12},
 };
 
 //------------------------------------------------------------------------
@@ -230,6 +233,7 @@ const char* jackName (int jack)
 		case kJackEs2In:     return "ES2 AUDIO IN";
 		case kJackPan1:      return "PAN1";
 		case kJackPan2:      return "PAN2";
+		case kJackModWheel:  return "MOD WHEEL";
 		default:             return "";
 	}
 }

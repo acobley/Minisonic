@@ -30,6 +30,7 @@ jack for every module input and output and **no internal routing**.
 | 13 Dec 2026 | **11th factory preset, Ext Filter** (Andy): no oscillators; EXT IN → FILTER IN → ES/VCA1 IN (HOLD on, so it passes with no key) → PAN1 → out. Filter 1.5 kHz, RESP 40 %. `testPresets` and the HIGH/denormal preset loops now play an EXT IN preset a 440 Hz −6 dBFS sine on the input; level-matched in = out (−5.9 dBFS peak) |
 | 13 Dec 2026 | **12th factory preset, Test Saw** (Andy, for TestRig aliasing runs): OSC1's saw only, KBD CV1 → OSC1, OSC1 OUT1 → ES/VCA1 → PAN1, no filter, OSC2/noise/ring/drift off, ES1 1 ms / 30 ms. Concert pitch: C4 = 261.63 Hz, A4 = 440.00 Hz (LOW and HIGH). Slow Strings and Classic Bass read their second oscillator's real harmonics as spurs |
 | 13 Dec 2026 | **Repeatable after reset()** (TestRig's denormal check: two identical runs differed, even on Test Saw). Cause: the keyboard CV held the last pass's final note across reset(), so OSC1 free-ran at another pitch for the second before the chord and met it at another phase. Also the noise and drift streams and the HIGH filters were not rewound. reset() now returns the keyboard to C4 (unless a key is down), reseeds every random stream and clears the oversampling filters. A fresh instance sounds exactly as before. DRIFT's warm-up clock still runs across a reset by design, so a preset with DRIFT up (Slow Strings) still differs pass to pass. `testRepeatable` plays the rig's chord twice |
+| 25 Dec 2026 | **Pitch bend and mod wheel** (Andy). Pitch bend moves all three KBD CVs by the new BEND knob (`kKbdBend`, id 62, 0–12 whole semitones, default 2). CC1 is a new source jack, MOD WHEEL (49, source position 26), routed nowhere until patched. State version 3. See the section at the end |
 
 ## The decisions
 
@@ -295,3 +296,28 @@ and a LEV. knob.
   0..1 = 0..2 VU units, published with the lamps at 30 Hz.
 - Panel::VuMeter: deflection linear in voltage (+3 VU full scale), as a
   real movement; a 60 Hz CVSTGUITimer glides between the 30 Hz updates.
+
+## Pitch bend and mod wheel (25 Dec 2026)
+
+- VST3 has no controller events: the controller implements IMidiMapping
+  and the host turns pitch bend and CC1 (any channel) into the parameters
+  kPitchBendWheel (1005) and kModWheel (1006). The AU wrapper reads the same
+  mapping. They are not in the table, not in the state, and not touched by
+  a preset or reset(): they are where the player's hands are.
+- process() plays every point of those two queues at its sample offset, in
+  the same sorted list as the notes, so a bend is smooth at any block size.
+  Both then glide over 10 ms in the DSP.
+- BEND is added to the keyboard CV after SPAN, so it is in true semitones,
+  and it is on all three CVs, as TUNE is: a filter patched from KBD CV3
+  follows it. A bend within one MIDI step of the centre is exactly 0. BEND is a
+  plug-in setting (isGlobalSetting), so presets leave it alone.
+- MOD WHEEL puts out 0..1 (one octave into a CV at 1 V/oct). For more, go
+  through ENV IN2 and +E LEV (up to x5); for vibrato, an oscillator at a
+  low FREQ into RING A, MOD WHEEL into RING B, RING OUT into OSC1 CV2.
+- A 27th source position changes what a stored patch value means
+  (position / (count - 1)), hence state version 3 and migrateNormalized
+  for versions 1 and 2. An older build refuses a version-3 state.
+- With both wheels at rest the output is bit-identical to c71cd6a: the
+  default patch and all 12 presets, LOW and HIGH (checked by hash).
+- testWheels covers the DSP; tools/au-wheels-check.cpp plays real MIDI into
+  the installed AU and loads a version-2 state into it.

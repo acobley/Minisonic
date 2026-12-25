@@ -9,6 +9,7 @@
 
 #include "base/source/fstreamer.h"
 #include "pluginterfaces/base/ustring.h"
+#include "pluginterfaces/vst/ivstmidicontrollers.h"
 
 #include <algorithm>
 #include <cmath>
@@ -56,6 +57,8 @@ public:
 			std::snprintf (text, sizeof (text), "Off");
 		else if (mDef.id == kExtInLevel && plain <= kExtInOffDb)
 			std::snprintf (text, sizeof (text), "Off");
+		else if (mDef.id == kKbdBend)
+			std::snprintf (text, sizeof (text), "%.0f", plain);   // a range, not an offset: no sign
 		else if (std::strcmp (mDef.units, "Hz") == 0)
 			std::snprintf (text, sizeof (text), plain >= 1000.0 ? "%.2f k" : (plain < 100.0 ? "%.2f" : "%.1f"),
 			               plain >= 1000.0 ? plain / 1000.0 : plain);
@@ -161,6 +164,13 @@ tresult PLUGIN_API MinisonicController::initialize (FUnknown* context)
 	parameters.addParameter (STR16 ("Ext In Meter"), STR16 (""), 0, 0.0,
 	                         ParameterInfo::kIsReadOnly | ParameterInfo::kIsHidden, kExtInMeter);
 
+	// THE WHEELS (getMidiControllerAssignment). Automatable and visible, so
+	// a host without MIDI controllers can still draw them as automation.
+	parameters.addParameter (new RangeParameter (STR16 ("Pitch Bend"), kPitchBendWheel, STR16 ("%"), -100.0, 100.0, 0.0,
+	                                             0, ParameterInfo::kCanAutomate));
+	parameters.addParameter (new RangeParameter (STR16 ("Mod Wheel"), kModWheel, STR16 ("%"), 0.0, 100.0, 0.0,
+	                                             0, ParameterInfo::kCanAutomate));
+
 	// THE FACTORY PRESETS. The root unit names the program list and the
 	// program-change parameter lives in the root unit: the pairing
 	// Steinberg's AU wrapper looks for to build AU factory presets.
@@ -187,6 +197,20 @@ tresult PLUGIN_API MinisonicController::initialize (FUnknown* context)
 	return kResultOk;
 }
 
+tresult PLUGIN_API MinisonicController::getMidiControllerAssignment (int32 busIndex, int16 channel,
+                                                                     CtrlNumber midiControllerNumber, ParamID& id)
+{
+	if (busIndex != 0 || channel < 0 || channel > 15)
+		return kResultFalse;
+	switch (midiControllerNumber)
+	{
+		case ControllerNumbers::kPitchBend:    id = kPitchBendWheel; return kResultTrue;
+		case ControllerNumbers::kCtrlModWheel: id = kModWheel;       return kResultTrue;
+		default: return kResultFalse;
+	}
+}
+
+//------------------------------------------------------------------------
 tresult PLUGIN_API MinisonicController::terminate ()
 {
 	mEditors.clear ();

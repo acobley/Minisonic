@@ -442,7 +442,7 @@ void MinisonicDsp::updateNoiseCoeffs ()
 //------------------------------------------------------------------------
 void MinisonicDsp::reset ()
 {
-	for (Smoothed* s : { &mDriftAmount, &mTune, &mSpan, &mOscFreqOct[0], &mOscFreqOct[1], &mOscMod[0], &mOscMod[1],
+	for (Smoothed* s : { &mDriftAmount, &mTune, &mSpan, &mBend, &mBendRange, &mModWheel, &mOscFreqOct[0], &mOscFreqOct[1], &mOscMod[0], &mOscMod[1],
 	                     &mOscSig[0], &mOscSig[1], &mSyncLev, &mNoiseLevel, &mNoiseModel, &mNoiseColour[0], &mNoiseColour[1], &mNoiseColour[2],
 	                     &mRingLevel, &mRingModel,
 	                     &mFilterFreqOct, &mFilterResp, &mFilterLevel, &mFilterModel, &mEnvPlus, &mEnvMinus,
@@ -546,6 +546,7 @@ void MinisonicDsp::setParam (ParamID id, double v)
 		case kKbdPort:      mPortSec = v; updatePortCoeff (); break;
 		case kKbdTune:      mTune.set (v); break;
 		case kKbdSpan:      mSpan.set (v); break;
+		case kKbdBend:      mBendRange.set (v); break;
 
 		// Frequencies are smoothed in OCTAVES, so a sweep of the dial is
 		// even across the range rather than slow at the bottom.
@@ -1022,10 +1023,12 @@ void MinisonicDsp::tick (double extIn, double whiteIn, double gaussIn, double& o
 		//---- KEYBOARD --------------------------------------------------
 		const double target = kbdTargetVolts ();
 		mKbdVolts += (target - mKbdVolts) * mPortCoeff;
-		const double kbdCv = mKbdVolts * mSpan.step (c) + mTune.step (c);
+		const double kbdCv = mKbdVolts * mSpan.step (c) + mTune.step (c)
+		                   + mBend.step (c) * mBendRange.step (c);
 		const double gate = (mHeldCount > 0) ? 1.0 : 0.0;
 		mJack[kJackKbdCv1] = mJack[kJackKbdCv2] = mJack[kJackKbdCv3] = kbdCv;
 		mJack[kJackKbdTrig1] = mJack[kJackKbdTrig2] = gate;
+		mJack[kJackModWheel] = mModWheel.step (c);
 
 		//---- NOISE, EXT ------------------------------------------------
 		// xorshift32: white, uniform in -1..1.

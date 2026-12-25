@@ -106,6 +106,9 @@ enum Jack : int
 	kJackEnvIn1,            // 47 input: ENV's IN1, summed with IN2
 	kJackEnvIn2,            // 48 input
 
+	// ---- the modulation wheel (Andy, 25 Dec 2026) ----
+	kJackModWheel,          // 49 output: MIDI CC1, 0..1
+
 	kNumJacks
 };
 
@@ -125,7 +128,7 @@ constexpr int kNumLateInputJacks  = (kLastLateInputJack - kFirstLateInputJack + 
 constexpr int kFirstLateOutputJack = kJackEs1EgOut;
 constexpr int kLastLateOutputJack  = kJackEnvMinus2;
 
-inline bool isOutputJack (int j) { return (j >= kFirstOutputJack && j <= kLastOutputJack) || (j >= kFirstLateOutputJack && j <= kLastLateOutputJack); }
+inline bool isOutputJack (int j) { return (j >= kFirstOutputJack && j <= kLastOutputJack) || (j >= kFirstLateOutputJack && j <= kLastLateOutputJack) || j == kJackModWheel; }
 inline bool isLateInputJack (int j) { return (j >= kFirstLateInputJack && j <= kLastLateInputJack) || j == kJackEnvIn1 || j == kJackEnvIn2; }
 inline bool isInputJack (int j)  { return (j >= kFirstInputJack && j <= kLastInputJack) || isLateInputJack (j); }
 /** MULT and SUM's outputs: worked out when read (no module behind them). */
@@ -137,11 +140,14 @@ const char* jackName (int jack);
 
 /** THE SOURCE POSITIONS: a patch parameter's value is a position in this
     list (0 = nothing). Positions 0..21 are jacks 0..21; the outputs added
-    later follow in order. APPEND ONLY. State version 1 had 22 positions;
-    setState rescales its patch values (migrateNormalized). */
+    later follow in order. APPEND ONLY, and every append needs a new state
+    version: a patch value is stored as position / (count - 1), so setState
+    rescales an older stream's (migrateNormalized). Version 1 had 22
+    positions, version 2 had 26. */
 constexpr int kSourcePositionJacks[] = {
 	0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
 	kJackEs1EgOut, kJackEs2EgOut, kJackEnvPlus2, kJackEnvMinus2,
+	kJackModWheel,
 };
 constexpr int kNumSourcePositions = static_cast<int> (sizeof (kSourcePositionJacks) / sizeof (kSourcePositionJacks[0]));
 
@@ -284,6 +290,12 @@ enum Param : ParamID
 	    factory preset leaves alone. */
 	kExtInLevel,
 
+	/** BEND (Andy, 25 Dec 2026): how far the pitch-bend wheel moves the
+	    keyboard's CVs at the end of its travel, 0..12 semitones, 2 by
+	    default. A plug-in setting, like EXT IN LEVEL: a factory preset
+	    leaves it alone. */
+	kKbdBend,
+
 	kNumParams,
 
 	/** Standard VST3 bypass. 1000, FAR PAST THE END OF THE TABLE: kParams
@@ -299,7 +311,15 @@ enum Param : ParamID
 
 	/** READ-ONLY OUTPUT for the EXT IN VU meter: the needle's position,
 	    0..1 = 0..2 x the 0 VU level (see MinisonicDsp::extMeter). */
-	kExtInMeter = 1004   // 1003 is kProgram (MinisonicPresets.h)
+	kExtInMeter = 1004,   // 1003 is kProgram (MinisonicPresets.h)
+
+	/** THE PLAYER'S WHEELS, which the host drives from MIDI pitch bend and
+	    CC1 (IMidiMapping in the controller): VST3 delivers controllers as
+	    parameters, never as events. Pitch bend is 0..1 with 0.5 the
+	    centre, the mod wheel 0..1. Performance, not patch: not in the
+	    table, not saved with the project, untouched by a preset. */
+	kPitchBendWheel = 1005,
+	kModWheel = 1006
 };
 
 constexpr int kParamCount = static_cast<int> (kNumParams);
@@ -350,7 +370,7 @@ inline bool isPatchParam (ParamID id) { return jackOfPatchParam (id) != kJackNon
 //------------------------------------------------------------------------
 enum class ParamType
 {
-	Float,   // linear plain <-> internal
+	Float,   // linear plain <-> internal; stepped if stepCount > 0
 	Log,     // logarithmic; both ends > 0
 	Bool,
 	Enum     // stepCount + 1 named positions
@@ -369,8 +389,16 @@ struct ParamDef
 	double      internalMax;
 	int         stepCount;      // 0 = continuous
 
+	/** A Float with a step count moves in whole steps (KBD BEND). */
+	double stepped (double normalized) const
+	{
+		return (type == ParamType::Float && stepCount > 0)
+		           ? std::floor (normalized * stepCount + 0.5) / stepCount : normalized;
+	}
+
 	double toPlain (double normalized) const
 	{
+		normalized = stepped (normalized);
 		if (type == ParamType::Log)
 			return plainMin * std::pow (plainMax / plainMin, normalized);
 		const double v = plainMin + normalized * (plainMax - plainMin);
@@ -395,6 +423,7 @@ struct ParamDef
 
 	double toInternal (double normalized) const
 	{
+		normalized = stepped (normalized);
 		if (type == ParamType::Bool)
 			return (normalized < 0.5) ? 0.0 : 1.0;
 		if (type == ParamType::Log)
@@ -417,7 +446,7 @@ inline bool isTableParam (ParamID id) { return id < static_cast<ParamID> (kNumPa
 /** EXT IN LEVEL at or below this is Off (silence), not -48 dB. */
 constexpr double kExtInOffDb = -47.95;
 
-inline bool isGlobalSetting (ParamID id) { return id == kQuality || id == kExtInLevel; }
+inline bool isGlobalSetting (ParamID id) { return id == kQuality || id == kExtInLevel || id == kKbdBend; }
 
 /** THE ONLY PLACE kParams IS INDEXED. Anything outside the table gets
     entry 0 rather than a read off the end. */
@@ -437,16 +466,19 @@ inline int patchSourceOf (double normalized)
 	return sourceJackOfPosition ((s < 0) ? 0 : (s >= kNumSourcePositions ? kNumSourcePositions - 1 : s));
 }
 
-/** The state stream: version 2 since the source positions grew past 22.
-    A value from an older stream, made current (patch positions rescaled;
-    everything else unchanged). Both setState and setComponentState use it. */
-constexpr int kStateVersion = 2;
+/** The state stream: version 2 since the source positions grew past 22, 3
+    since they grew past 26 (MOD WHEEL). A value from an older stream, made
+    current (patch positions rescaled; everything else unchanged). Both
+    setState and setComponentState use it. */
+constexpr int kStateVersion = 3;
+static_assert (kNumSourcePositions == 27, "source positions changed: new kStateVersion, and migrateNormalized must know the old count");
 inline double migrateNormalized (int version, ParamID id, double normalized)
 {
-	if (version < 2 && isPatchParam (id))
+	if (version < 3 && isPatchParam (id))
 	{
-		const int oldPos = static_cast<int> (std::floor (normalized * 21.0 + 0.5));
-		return patchNormalized ((oldPos >= 0 && oldPos <= 21) ? oldPos : 0);
+		const int oldLast = (version < 2) ? 21 : 25;   // the last position it had
+		const int oldPos = static_cast<int> (std::floor (normalized * oldLast + 0.5));
+		return patchNormalized ((oldPos >= 0 && oldPos <= oldLast) ? sourceJackOfPosition (oldPos) : kJackNone);
 	}
 	return normalized;
 }
@@ -464,6 +496,17 @@ constexpr int    kCalibrationNote = 69;      // A4
 constexpr double kCalibrationHz   = 440.0;
 constexpr double kCalibrationTune = 0.0;     // st: TUNE centred
 constexpr double kCalibrationSpan = 1.0;     // A-A is one octave
+
+/** The pitch-bend wheel's 0..1 as -1..+1. MIDI's centre, 8192 of 16383, is
+    not quite 0.5, so anything within one step of the middle is exactly 0:
+    A = 440 stays exact with the wheel at rest. */
+inline double bendOf (double normalized)
+{
+	const double b = 2.0 * normalized - 1.0;
+	if (!(std::fabs (b) > 1.5 / 16383.0))
+		return 0.0;
+	return b < -1.0 ? -1.0 : (b > 1.0 ? 1.0 : b);
+}
 
 /** The SEMI toggle: an oscillator FREQ in Hz moved to the nearest
     equal-tempered semitone of A = 440. Both the DSP and the readout use it. */

@@ -108,6 +108,14 @@ public:
 	void noteOff (int pitch);
 	void allNotesOff ();
 
+	/** The player's wheels. Pitch bend, -1..+1, moves all three keyboard
+	    CVs by up to KBD BEND (after SPAN, so in true semitones); the mod
+	    wheel, 0..1, is the MOD WHEEL jack and does nothing unless patched.
+	    Both glide over the knobs' 10 ms. reset() leaves them where the
+	    player has them, as it does a held key. */
+	void setPitchBend (double bend)  { mBend.set (bend); }
+	void setModWheel (double amount) { mModWheel.set (amount); }
+
 	/** Render n samples. Never allocates. `ext`, if given, is n samples of
 	    the plug-in's audio input (mixed to mono): the EXT IN jack. Without
 	    it EXT IN reads 0. */
@@ -257,6 +265,7 @@ private:
 	double mPortSec = 0.001;
 	double mPortCoeff = 1.0;
 	Smoothed mTune, mSpan;
+	Smoothed mBend, mBendRange, mModWheel;
 
 	// ---- modules ----
 	Osc mOsc[2];

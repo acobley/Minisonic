@@ -124,8 +124,19 @@ void testParamTable ()
 	ok = patchSourceOf (migrateNormalized (1, kPatchFilterIn, kJackOsc1Out1 / 21.0)) == kJackOsc1Out1
 	     && patchSourceOf (migrateNormalized (1, kPatchPan2, 21 / 21.0)) == kJackSumOut
 	     && migrateNormalized (1, kFilterFreq, 0.3) == 0.3
-	     && patchSourceOf (migrateNormalized (2, kPatchPan2, patchNormalized (kJackEs2EgOut))) == kJackEs2EgOut;
+	     && patchSourceOf (migrateNormalized (2, kPatchPan2, 23 / 25.0)) == kJackEs2EgOut;
 	check (ok, "state version 1: patch values are rescaled to the new positions, others untouched");
+
+	// Every cable a version-1 or version-2 stream could hold still comes
+	// from the same jack (22 and 26 positions; MOD WHEEL made it 27).
+	ok = true;
+	for (int s = 0; s <= 21; ++s)
+		ok = ok && patchSourceOf (migrateNormalized (1, kPatchPan2, s / 21.0)) == sourceJackOfPosition (s);
+	for (int s = 0; s <= 25; ++s)
+		ok = ok && patchSourceOf (migrateNormalized (2, kPatchPan2, s / 25.0)) == sourceJackOfPosition (s);
+	ok = ok && migrateNormalized (2, kFilterFreq, 0.3) == 0.3
+	        && migrateNormalized (3, kPatchPan2, patchNormalized (kJackModWheel)) == patchNormalized (kJackModWheel);
+	check (ok, "state versions 1 and 2: every source jack survives the move to version 3");
 
 	ok = true;
 	for (int j = 0; j < kNumJacks; ++j)
@@ -1773,6 +1784,117 @@ void testPatchCrossfade ()
 	}
 }
 
+//------------------------------------------------------------------------
+/** THE WHEELS (25 Dec 2026): pitch bend moves the keyboard CVs by KBD BEND
+    semitones; the mod wheel is a jack, and does nothing unless patched. */
+void testWheels ()
+{
+	std::printf ("\n-- pitch bend and mod wheel\n");
+
+	check (bendOf (8192.0 / 16383.0) == 0.0 && bendOf (0.5) == 0.0 && bendOf (0.0) == -1.0 && bendOf (1.0) == 1.0
+	           && bendOf (8200.0 / 16383.0) > 0.0,
+	       "bend: MIDI's centre (8192) is exactly 0, the ends are -1 and +1");
+	const ParamDef& range = paramDef (kKbdBend);
+	check (range.toPlain (range.toNormalized (2.4)) == 2.0 && std::fabs (range.toInternal (range.toNormalized (7.0)) - 7.0 / 12.0) < 1e-12
+	           && range.toPlain (range.defaultNormalized ()) == 2.0 && isGlobalSetting (kKbdBend),
+	       "KBD BEND: whole semitones, 2 by default, left alone by presets");
+
+	auto hz = [] (double rangeSt, double bend, double span) {
+		MinisonicDsp dsp;
+		dsp.setSampleRate (kRate);
+		setPlain (dsp, kKbdBend, rangeSt);
+		setPlain (dsp, kKbdSpan, span);
+		dsp.reset ();
+		dsp.noteOn (69);
+		dsp.setPitchBend (bend);
+		renderProbe (dsp, 9600, [] (float, float) {});
+		return measureHz (dsp, kJackOsc1Out1, 1.0);
+	};
+	const double up = hz (2, 1, 1), down = hz (2, -1, 1), oct = hz (12, 1, 1), none = hz (0, 1, 1), narrow = hz (2, 1, 0.5);
+	std::printf ("      A4 bent: +2 st %.2f, -2 st %.2f, +12 st %.2f, range 0 %.2f, +2 st at SPAN 0.5 %.2f Hz\n",
+	             up, down, oct, none, narrow);
+	check (std::fabs (up - 440.0 * std::exp2 (2.0 / 12.0)) < 0.3 && std::fabs (down - 440.0 * std::exp2 (-2.0 / 12.0)) < 0.3
+	           && std::fabs (oct - 880.0) < 0.5 && std::fabs (none - 440.0) < 0.3 && std::fabs (narrow - up) < 0.1,
+	       "bend: full travel is KBD BEND semitones each way, whatever SPAN says");
+
+	// Both wheels glide, arrive, and stay put across a reset.
+	MinisonicDsp dsp;
+	dsp.setSampleRate (kRate);
+	dsp.setPatch (kJackEnvIn2, kJackModWheel);
+	dsp.reset ();
+	renderProbe (dsp, 100, [] (float, float) {});
+	const double cv0 = dsp.jackValue (kJackKbdCv1);
+	dsp.setPitchBend (1.0);
+	dsp.setModWheel (1.0);
+	double worst = 0.0, last = 0.0;
+	renderProbe (dsp, 24000, [&] (float, float) {
+		const double v = dsp.jackValue (kJackModWheel);
+		worst = std::max (worst, std::fabs (v - last));
+		last = v;
+	});
+	bool ok = worst < 0.01 && last == 1.0 && dsp.jackValue (kJackEnvIn2) == 1.0;
+	for (int cv : { kJackKbdCv1, kJackKbdCv2, kJackKbdCv3 })
+		ok = ok && std::fabs (dsp.jackValue (cv) - cv0 - 2.0 / 12.0) < 1e-9;
+	dsp.reset ();
+	renderProbe (dsp, 1, [] (float, float) {});
+	ok = ok && dsp.jackValue (kJackModWheel) == 1.0 && std::fabs (dsp.jackValue (kJackKbdCv1) - cv0 - 2.0 / 12.0) < 1e-9;
+	check (ok, "the wheels reach their jacks without a step, on all three CVs, and stay put across a reset");
+
+	// No factory preset hears the mod wheel; every one with the keyboard
+	// patched hears the bend.
+	bool deaf = true, bends = true;
+	for (int p = 0; p < factoryPresetCount (); ++p)
+	{
+		auto play = [p] (double bend, double mod) {
+			double values[kNumParams];
+			factoryPresetValues (p, values);
+			MinisonicDsp d;
+			d.setSampleRate (kRate);
+			for (int i = 0; i < kParamCount; ++i)
+				d.setParam (static_cast<ParamID> (i), kParams[i].toInternal (values[i]));
+			d.setPitchBend (bend);
+			d.setModWheel (mod);
+			d.reset ();
+			d.noteOn (57);
+			std::vector<float> l (24000), r (24000);
+			d.render (l.data (), r.data (), 24000);
+			l.insert (l.end (), r.begin (), r.end ());
+			return l;
+		};
+		MinisonicDsp probe;
+		double values[kNumParams];
+		factoryPresetValues (p, values);
+		bool keyed = false;
+		for (int j = 1; j < kNumJacks; ++j)
+			if (isInputJack (j))
+			{
+				const int s = patchSourceOf (values[patchParamOfJack (j)]);
+				keyed = keyed || s == kJackKbdCv1 || s == kJackKbdCv2 || s == kJackKbdCv3;
+				deaf = deaf && s != kJackModWheel;
+			}
+		const auto rest = play (0, 0);
+		deaf = deaf && play (0, 1) == rest;
+		bends = bends && (play (1, 0) != rest) == keyed;
+	}
+	check (deaf, "no factory preset changes with the mod wheel: it is not routed anywhere inside");
+	check (bends, "every factory preset with a keyboard CV patched follows the bend, the others do not");
+
+	// The panel: every output jack is on it, once, and no two jacks touch.
+	bool panel = true;
+	for (int j = 1; j < kNumJacks; ++j)
+	{
+		int seen = 0;
+		for (const auto& g : Layout::kGroups)
+			for (int n = 0; n < Layout::groupJackCount (g); ++n)
+				seen += (g.jacks[n] == j) ? 1 : 0;
+		panel = panel && seen == 1;
+	}
+	for (const auto& a : Layout::kGroups)
+		for (const auto& b : Layout::kGroups)
+			panel = panel && (&a == &b || a.r.right <= b.r.left || b.r.right <= a.r.left || a.r.bottom <= b.r.top || b.r.bottom <= a.r.top);
+	check (panel, "the patch panel shows every jack exactly once, and no two groups overlap");
+}
+
 int main ()
 {
 	testParamTable ();
@@ -1798,6 +1920,7 @@ int main ()
 	testExtInLevel ();
 	testTestRigFindings ();
 	testPatchCrossfade ();
+	testWheels ();
 	testHeaderAndAbout ();
 	std::printf ("\n%s: %d failure(s)\n", gFailures ? "FAILED" : "ALL PASSED", gFailures);
 	return gFailures;

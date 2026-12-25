@@ -67,7 +67,8 @@ constexpr Box kBoxes[] = {
 };
 
 constexpr Knob kKnobs[] = {
-	{ kKbdPort,     90, 212, 15, Cap::Grey,   "PORT" },
+	{ kKbdBend,     90, 172, 15, Cap::Grey,   "BEND" },
+	{ kKbdPort,     90, 248, 15, Cap::Grey,   "PORT" },
 	{ kKbdTune,     160, 172, 15, Cap::Grey,  "TUNE" },
 	{ kKbdSpan,     160, 248, 18, Cap::Blue,  "SPAN" },
 
@@ -167,7 +168,7 @@ struct JackGroup
 
 /** Three rows, each group under its own module's controls, so the panel
     reads left to right like the knobs above it (Andy, 4 and 6 Dec 2026):
-    keyboard, mult, sum | OSC.1, OSC.2 | noise + ring, filter, ENV |
+    keyboard, mult, sum | OSC.1, OSC.2, mod wheel | noise + ring, filter, ENV |
     ES/VCA.1, ES/VCA.2, OUTPUT (under PAN and LEVEL). */
 constexpr double kGroupHeight = 54;
 constexpr double kRowPitch = 70;
@@ -191,6 +192,7 @@ constexpr JackGroup kGroups[] = {
 	{ groupRect (61, 250, 1),   "MULT",     { kJackMultIn, kJackMultOut1, kJackMultOut2, kJackMultOut3 } },
 	{ groupRect (984, 1169, 2), "OUTPUT",   { kJackPan1, kJackPan2 } },
 	{ groupRect (61, 250, 2),   "SUM",      { kJackSumIn1, kJackSumIn2, kJackSumIn3, kJackSumOut } },
+	{ groupRect (262, 360, 2),  "MOD WHEEL", { kJackModWheel } },
 };
 constexpr int kNumGroups = static_cast<int> (sizeof (kGroups) / sizeof (kGroups[0]));
 
@@ -231,7 +233,7 @@ inline const char* jackLabel (int jack)
 		case kJackSumIn1: return "IN1";
 		case kJackSumIn2: return "IN2";
 		case kJackSumIn3: return "IN3";
-		case kJackSumOut: return "OUT";
+		case kJackSumOut: case kJackModWheel: return "OUT";
 		default: return "";
 	}
 }

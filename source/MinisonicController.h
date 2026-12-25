@@ -17,7 +17,7 @@ namespace Minisonic {
 
 class MinisonicEditor;
 
-class MinisonicController : public Steinberg::Vst::EditControllerEx1
+class MinisonicController : public Steinberg::Vst::EditControllerEx1, public Steinberg::Vst::IMidiMapping
 {
 public:
 	static Steinberg::FUnknown* createInstance (void*)
@@ -41,6 +41,18 @@ public:
 	                                                  Steinberg::Vst::ParamValue value) SMTG_OVERRIDE;
 
 	Steinberg::IPlugView* PLUGIN_API createView (Steinberg::FIDString name) SMTG_OVERRIDE;
+
+	/** Pitch bend and CC1, on every channel, as the two wheel parameters:
+	    how a VST3 host (and the AU wrapper) finds out where to send them. */
+	Steinberg::tresult PLUGIN_API getMidiControllerAssignment (Steinberg::int32 busIndex, Steinberg::int16 channel,
+	                                                           Steinberg::Vst::CtrlNumber midiControllerNumber,
+	                                                           Steinberg::Vst::ParamID& id) SMTG_OVERRIDE;
+
+	OBJ_METHODS (MinisonicController, Steinberg::Vst::EditControllerEx1)
+	DEFINE_INTERFACES
+		DEF_INTERFACE (Steinberg::Vst::IMidiMapping)
+	END_DEFINE_INTERFACES (Steinberg::Vst::EditControllerEx1)
+	REFCOUNT_METHODS (Steinberg::Vst::EditControllerEx1)
 
 	/** One complete edit from the panel - begin, perform, end - plus the
 	    controller's own copy, so panel and host agree at once. Used for
