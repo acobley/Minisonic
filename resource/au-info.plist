@@ -41,9 +41,9 @@
 	<key>CFBundleSignature</key>
 	<string>????</string>
 	<key>CFBundleVersion</key>
-	<string>0.1.0</string>
+	<string>0.2.0</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.1.0</string>
+	<string>0.2.0</string>
 
 	<key>AudioComponents</key>
 	<array>
@@ -70,15 +70,15 @@
 			     PlugType::kInstrumentSynth in MinisonicEntry.cpp. -->
 			<key>type</key>
 			<string>aumu</string>
-			<!-- 0x00000100 == 0.1.0 -->
+			<!-- 0x00000200 == 0.2.0 -->
 			<key>version</key>
-			<integer>256</integer>
+			<integer>512</integer>
 		</dict>
 	</array>
 
 	<!-- Read by the wrapper with sscanf("%x"), so this one is a hex string. -->
 	<key>AudioUnit Version</key>
-	<string>00000100</string>
+	<string>00000200</string>
 
 	<!-- MUST match what your processor's setBusArrangements accepts. If you
 	     widen the bus support there, widen it here too or hosts will not
