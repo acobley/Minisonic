@@ -216,7 +216,7 @@ The Mac package (the Windows files' checksums follow, from the build that
 made them):
 
 ```
-SHA-256: <paste from: shasum -a 256 Minisonic-0.2.0.0.pkg>
+SHA-256: a7c980987f887ab7888816ed3d8e480a525c63b864de2707a23142b840d6c2d3
 ```
 
 ---
