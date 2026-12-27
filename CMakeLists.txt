@@ -544,6 +544,12 @@ if(PORT_AU_ENABLED AND SMTG_ENABLE_AUV2_BUILDS)
             INFO_PLIST_TEMPLATE ${CMAKE_CURRENT_SOURCE_DIR}/resource/au-info.plist
             VST3_PLUGIN_TARGET ${PLUGIN_NAME}
         )
+        # Our MinisonicAU.mm includes the SDK's auwrapper.mm and adds the
+        # AudioUnitReset it lacks, so build it INSTEAD (see that file).
+        get_target_property(_au_sources ${PLUGIN_NAME}-au SOURCES)
+        list(FILTER _au_sources EXCLUDE REGEX "/auwrapper\\.mm$")
+        set_target_properties(${PLUGIN_NAME}-au PROPERTIES SOURCES "${_au_sources}")
+        target_sources(${PLUGIN_NAME}-au PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/source/MinisonicAU.mm)
         # Steinberg's helper pins the wrapper to C++17. Newer AudioUnitSDK
         # headers need more than that, so lift it when the detection above
         # found C++20 constructs.

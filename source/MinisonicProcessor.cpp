@@ -126,6 +126,22 @@ tresult PLUGIN_API MinisonicProcessor::setActive (TBool state)
 	return AudioEffect::setActive (state);
 }
 
+tresult PLUGIN_API MinisonicProcessor::setProcessing (TBool state)
+{
+	if (state)
+	{
+		applyPendingSwitches ();
+		clearPendingSwitches ();
+		mDsp.reset ();
+		mLastLamp[0] = mLastLamp[1] = mLastLamp[2] = -1.0;
+	}
+	else
+	{
+		mDsp.allNotesOff ();
+	}
+	return kResultOk;
+}
+
 uint32 PLUGIN_API MinisonicProcessor::getTailSamples ()
 {
 	return kInfiniteTail;
@@ -491,6 +507,11 @@ tresult PLUGIN_API MinisonicProcessor::process (ProcessData& data)
 
 	const bool haveExt = readExtInput (data);
 
+	// Bypassed, faded out and nothing about to change, BEFORE this block: the
+	// whole of it will be silence. (The block that holds the fade-out also
+	// ENDS that way, but is not silent - see the silence flags below.)
+	const bool silentBlock = mBypass && mSwitchGain <= 0.0 && !switchPending ();
+
 	int32 position = 0;
 	int next = 0;
 	while (position < numSamples)
@@ -510,7 +531,9 @@ tresult PLUGIN_API MinisonicProcessor::process (ProcessData& data)
 
 	// Never flagged silent unless bypassed: a patch can drone with no key,
 	// and a bus flagged silent that is not is far worse than the reverse.
-	data.outputs[0].silenceFlags = (mBypass && mSwitchGain <= 0.0) ? 3 : 0;
+	// Not in the block the fade-out finishes in, either: REAPER believes the
+	// flag and drops the block, so the fade became a hard cut (27 Dec 2026).
+	data.outputs[0].silenceFlags = silentBlock ? 3 : 0;
 
 	mSamplesSinceLamp += numSamples;
 	publishLamps (data);

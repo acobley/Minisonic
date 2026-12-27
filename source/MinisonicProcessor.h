@@ -59,6 +59,9 @@ public:
 	Steinberg::tresult PLUGIN_API canProcessSampleSize (Steinberg::int32 symbolicSampleSize) SMTG_OVERRIDE;
 	Steinberg::tresult PLUGIN_API setupProcessing (Steinberg::Vst::ProcessSetup& setup) SMTG_OVERRIDE;
 	Steinberg::tresult PLUGIN_API setActive (Steinberg::TBool state) SMTG_OVERRIDE;
+	/** Processing (re)starts: forget the last pass's sound (tails, filter,
+	    envelopes). May come on the audio thread: no allocation, no message. */
+	Steinberg::tresult PLUGIN_API setProcessing (Steinberg::TBool state) SMTG_OVERRIDE;
 	/** The About box's audio settings, to the controller (MinisonicIDs.h). */
 	void sendAudioSettings ();
 	Steinberg::tresult PLUGIN_API process (Steinberg::Vst::ProcessData& data) SMTG_OVERRIDE;
