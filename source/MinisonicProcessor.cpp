@@ -18,6 +18,8 @@ using namespace Steinberg::Vst;
 
 namespace Minisonic {
 
+DEF_CLASS_IID (IMinisonicReset)
+
 //------------------------------------------------------------------------
 /** The state stream's layout version. Version 1 is COUNTED - it says how
     many normalised values follow - so a stream from a build with fewer
@@ -126,20 +128,13 @@ tresult PLUGIN_API MinisonicProcessor::setActive (TBool state)
 	return AudioEffect::setActive (state);
 }
 
-tresult PLUGIN_API MinisonicProcessor::setProcessing (TBool state)
+void PLUGIN_API MinisonicProcessor::resetSound ()
 {
-	if (state)
-	{
-		applyPendingSwitches ();
-		clearPendingSwitches ();
-		mDsp.reset ();
-		mLastLamp[0] = mLastLamp[1] = mLastLamp[2] = -1.0;
-	}
-	else
-	{
-		mDsp.allNotesOff ();
-	}
-	return kResultOk;
+	applyPendingSwitches ();
+	clearPendingSwitches ();
+	mDsp.allNotesOff ();
+	mDsp.reset ();
+	mLastLamp[0] = mLastLamp[1] = mLastLamp[2] = -1.0;
 }
 
 uint32 PLUGIN_API MinisonicProcessor::getTailSamples ()

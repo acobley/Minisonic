@@ -1,9 +1,11 @@
-// Drives MinisonicProcessor directly (no host) and checks two clicks found in
-// REAPER on 27 Dec 2026:
+// Drives MinisonicProcessor directly (no host) and checks three faults
+// found in REAPER on 27 Dec 2026:
 //   1. BYPASS while a note is held: the block that contains the fade-out must
 //      not be flagged silent, or a host that trusts the flag drops the fade.
-//   2. setProcessing (off, on): the next block starts silent, nothing left
-//      over from the last pass.
+//   2. IMinisonicReset (the AU's AudioUnitReset): the next block starts
+//      silent, nothing left over from the last pass.
+//   3. setProcessing (off, on) - what REAPER's own VST3 bypass does - keeps
+//      a held note sounding.
 // Built by tools/switch-check.sh, which links the SDK libraries in build/.
 #include "MinisonicProcessor.h"
 #include "MinisonicParams.h"
@@ -61,12 +63,20 @@ int main ()
 	peak = run (Minisonic::kBypass, 0.0, 0, false);
 	check (flags == 0, "coming back is not flagged silent");
 
+	std::printf ("Processing off and on (the host's own bypass) with the note still held\n");
+	for (int i = 0; i < 40; ++i) run (kNoParamId, 0, 0, false);
+	p->setProcessing (false);
+	p->setProcessing (true);
+	for (int i = 0; i < 40; ++i) peak = run (kNoParamId, 0, 0, false);
+	check (peak > 0.05f, "the note is still sounding");
+
 	std::printf ("Restarting while EXT IN is sounding (Ext Filter)\n");
 	run (Minisonic::kProgram, Minisonic::presetNormalizedFromIndex (10), 0, true);
 	for (int i = 0; i < 40; ++i) peak = run (kNoParamId, 0, 0, true);
 	check (peak > 0.1f, "the source is heard before the restart");
-	p->setProcessing (false);
-	p->setProcessing (true);
+	FUnknownPtr<Minisonic::IMinisonicReset> reset { static_cast<IAudioProcessor*> (p) };
+	check (reset != nullptr, "the processor answers for IMinisonicReset");
+	if (reset) reset->resetSound ();
 	peak = run (kNoParamId, 0, 0, false);
 	check (peak < 1.0e-5f, "nothing left over after it");
 

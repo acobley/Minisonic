@@ -31,6 +31,7 @@
 
 #pragma once
 
+#include "IMinisonicReset.h"
 #include "MinisonicDsp.h"
 #include "MinisonicParams.h"
 #include "MinisonicPresets.h"
@@ -41,7 +42,7 @@
 
 namespace Minisonic {
 
-class MinisonicProcessor : public Steinberg::Vst::AudioEffect
+class MinisonicProcessor : public Steinberg::Vst::AudioEffect, public IMinisonicReset
 {
 public:
 	MinisonicProcessor ();
@@ -59,9 +60,9 @@ public:
 	Steinberg::tresult PLUGIN_API canProcessSampleSize (Steinberg::int32 symbolicSampleSize) SMTG_OVERRIDE;
 	Steinberg::tresult PLUGIN_API setupProcessing (Steinberg::Vst::ProcessSetup& setup) SMTG_OVERRIDE;
 	Steinberg::tresult PLUGIN_API setActive (Steinberg::TBool state) SMTG_OVERRIDE;
-	/** Processing (re)starts: forget the last pass's sound (tails, filter,
-	    envelopes). May come on the audio thread: no allocation, no message. */
-	Steinberg::tresult PLUGIN_API setProcessing (Steinberg::TBool state) SMTG_OVERRIDE;
+	/** IMinisonicReset, for the Audio Unit only. setProcessing is left alone
+	    on purpose: see IMinisonicReset.h. */
+	void PLUGIN_API resetSound () SMTG_OVERRIDE;
 	/** The About box's audio settings, to the controller (MinisonicIDs.h). */
 	void sendAudioSettings ();
 	Steinberg::tresult PLUGIN_API process (Steinberg::Vst::ProcessData& data) SMTG_OVERRIDE;
@@ -72,6 +73,12 @@ public:
 	    drones for ever - so a host must never stop calling process() just
 	    because the notes have stopped. */
 	Steinberg::uint32 PLUGIN_API getTailSamples () SMTG_OVERRIDE;
+
+	OBJ_METHODS (MinisonicProcessor, Steinberg::Vst::AudioEffect)
+	DEFINE_INTERFACES
+		DEF_INTERFACE (IMinisonicReset)
+	END_DEFINE_INTERFACES (Steinberg::Vst::AudioEffect)
+	REFCOUNT_METHODS (Steinberg::Vst::AudioEffect)
 
 private:
 	/** The single place a parameter id turns into DSP state. */

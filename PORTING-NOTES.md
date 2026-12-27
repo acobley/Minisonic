@@ -34,6 +34,7 @@ jack for every module input and output and **no internal routing**.
 | 26 Dec 2026 | **Version 0.2.0.0** (Andy asked for a bump). Not released. Set in three places that must agree: `PLUGIN_VERSION` in `CMakeLists.txt`, `source/version.h`, and `resource/au-info.plist` (two version strings, the integer and the hex string) |
 | 27 Dec 2026 | **Two clicks found in REAPER.** BYPASS: the block holding the 5 ms fade-out was flagged silent, so REAPER dropped the fade; now only a wholly silent block is. AU: Steinberg's wrapper ignored AudioUnitReset, so a render began with ~2 ms of the last one; `source/MinisonicAU.mm` subclasses it (built in place of auwrapper.mm) and the processor clears itself in `setProcessing`. `tools/switch-check.sh` covers both |
 | 27 Dec 2026 | **Version 0.2.0.1**, a local test build of the bypass and AU reset fixes. Not released. Only `PLUGIN_VERSION` and `source/version.h` change: the AU's own version has three parts, so `resource/au-info.plist` stays at 0.2.0 |
+| 27 Dec 2026 | **Version 0.2.0.2**, a local test build. 0.2.0.1 hung the AU's reset on `setProcessing`, but REAPER's own VST3 bypass switches that off and on, so a held note was cut and stayed silent. `setProcessing` is the SDK's again, and the AU wrapper asks through `source/IMinisonicReset.h`. `tools/switch-check.sh` now covers it |
 
 ## The decisions
 

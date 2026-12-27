@@ -6,7 +6,8 @@
 // reached the plug-in: the filter, the envelopes and the smoothers kept what
 // they held, and the next render began with a couple of milliseconds of the
 // last one - a click, at up to the level the last pass stopped at. (Found in
-// REAPER, 27 Dec 2026; the VST3 is fine, its hosts use setProcessing.)
+// REAPER, 27 Dec 2026; the VST3 is fine.) Render asks the
+// processor through IMinisonicReset, not setProcessing: see that header.
 //
 // The SDK is not ours to edit (external/ is not in git), so this INCLUDES
 // auwrapper.mm, adds a subclass, and CMakeLists.txt builds this file in
@@ -15,9 +16,13 @@
 
 #include "public.sdk/source/vst/auwrapper/auwrapper.mm"
 
+#include "IMinisonicReset.h"
+
 #include <atomic>
 
 namespace Minisonic {
+
+DEF_CLASS_IID (IMinisonicReset)
 
 class MinisonicAU : public Steinberg::Vst::AUWrapper
 {
@@ -37,8 +42,8 @@ public:
 	{
 		if (mResetWanted.exchange (false) && audioProcessor != nullptr)
 		{
-			audioProcessor->setProcessing (false);
-			audioProcessor->setProcessing (true);    // MinisonicProcessor: a clean start
+			if (Steinberg::FUnknownPtr<IMinisonicReset> reset { audioProcessor })
+				reset->resetSound ();
 		}
 		return AUWrapper::Render (flags, time, frames);
 	}
