@@ -9,6 +9,7 @@
 #include "MinisonicPresets.h"
 
 #include "public.sdk/source/vst/vsteditcontroller.h"
+#include "base/source/fstreamer.h"
 
 #include <string>
 #include <vector>
@@ -77,12 +78,20 @@ public:
 	void editorDestroyed (Steinberg::Vst::EditorView* editor) SMTG_OVERRIDE;
 
 private:
+	/** The values in setComponentState's stream, after its header. */
+	Steinberg::tresult readState (Steinberg::IBStreamer& streamer, Steinberg::int32 version, Steinberg::int32 count);
+
 	/** A preset chosen from the host's menu: bring the knobs and cables
 	    along (the processor applies the same preset to the sound). */
 	void showPreset (int index);
 
 	std::vector<MinisonicEditor*> mEditors;
-	bool mRestoring = false;
+	/** Tell the processor at once, for a save before the next block
+	    (IMinisonicTold.h). */
+	void tellProcessor (Steinberg::Vst::ParamID tag, Steinberg::Vst::ParamValue value);
+
+	bool mRestoring = false;       // in setComponentState: the processor has it
+	bool mShowingPreset = false;   // the processor works these out from the preset
 	About::AudioSettings mAudio;
 	std::string mHostName;
 };

@@ -19,6 +19,7 @@ using namespace Steinberg::Vst;
 namespace Minisonic {
 
 DEF_CLASS_IID (IMinisonicReset)
+DEF_CLASS_IID (IMinisonicTold)
 
 //------------------------------------------------------------------------
 /** The state stream's layout version. Version 1 is COUNTED - it says how
@@ -37,6 +38,8 @@ MinisonicProcessor::MinisonicProcessor ()
 	for (int i = 0; i < kParamCount; ++i)
 		mNormalized[i] = kParams[i].defaultNormalized ();
 	std::fill (std::begin (mPendingParam), std::end (mPendingParam), -1.0);
+	for (auto& value : mTold)
+		value.store (-1.0);
 }
 
 //------------------------------------------------------------------------
@@ -135,6 +138,50 @@ void PLUGIN_API MinisonicProcessor::resetSound ()
 	mDsp.allNotesOff ();
 	mDsp.reset ();
 	mLastLamp[0] = mLastLamp[1] = mLastLamp[2] = -1.0;
+}
+
+//------------------------------------------------------------------------
+void PLUGIN_API MinisonicProcessor::told (ParamID id, ParamValue normalized)
+{
+	if (id == kBypass)
+		mToldBypass.store (normalized);
+	else if (id == kProgram)
+	{
+		// The preset overwrites what was asked for before it (as queueParam).
+		for (int i = 0; i < kParamCount; ++i)
+			if (!isGlobalSetting (static_cast<ParamID> (i)))
+				mTold[i].store (-1.0);
+		mToldPreset.store (presetIndexFromNormalized (normalized));
+	}
+	else if (isTableParam (id))
+		mTold[id].store (normalized);
+	else
+		return;
+	mAnyTold.store (true);
+}
+
+void MinisonicProcessor::forgetTold ()
+{
+	if (!mAnyTold.exchange (false))
+		return;
+	for (auto& value : mTold)
+		value.store (-1.0);
+	mToldBypass.store (-1.0);
+	mToldPreset.store (-1);
+}
+
+tresult PLUGIN_API MinisonicProcessor::notify (IMessage* message)
+{
+	if (message != nullptr && FIDStringsEqual (message->getMessageID (), kParamToldMessage))
+	{
+		IAttributeList* attrs = message->getAttributes ();
+		int64 id = 0;
+		double value = 0.0;
+		if (attrs && attrs->getInt (kParamIdAttribute, id) == kResultOk && attrs->getFloat (kValueAttribute, value) == kResultOk)
+			told (static_cast<ParamID> (id), value);
+		return kResultOk;
+	}
+	return AudioEffect::notify (message);
 }
 
 uint32 PLUGIN_API MinisonicProcessor::getTailSamples ()
@@ -375,6 +422,9 @@ tresult PLUGIN_API MinisonicProcessor::process (ProcessData& data)
 {
 	ScopedFlushDenormals noDenormals;
 
+	// This block brings the host's own changes (IMinisonicTold.h).
+	forgetTold ();
+
 	// PARAMETERS FIRST, before any early return, or a parameter-only block
 	// (numSamples == 0) would be thrown away. The last point in each queue:
 	// the DSP's smoothers keep a mid-block move from being a step.
@@ -579,23 +629,33 @@ tresult PLUGIN_API MinisonicProcessor::getState (IBStream* state)
 	double values[kNumParams];
 	std::copy (std::begin (mNormalized), std::end (mNormalized), values);
 	int program = mProgram;
-	if (mPendingPreset >= 0)
-	{
+	auto overlayPreset = [&] (int index) {
 		double preset[kNumParams];
-		if (factoryPresetValues (mPendingPreset, preset))
-		{
-			program = mPendingPreset;
-			for (int i = 0; i < kParamCount; ++i)
-				if (!isGlobalSetting (static_cast<ParamID> (i)))
-					values[i] = preset[i];
-		}
-	}
+		if (index < 0 || !factoryPresetValues (index, preset))
+			return;
+		program = index;
+		for (int i = 0; i < kParamCount; ++i)
+			if (!isGlobalSetting (static_cast<ParamID> (i)))
+				values[i] = preset[i];
+	};
+	overlayPreset (mPendingPreset);
 	if (mPendingQuality >= 0.0)
 		values[kQuality] = mPendingQuality;
 	for (int i = 0; i < kParamCount; ++i)
 		if (mPendingParam[i] >= 0.0)
 			values[i] = mPendingParam[i];
-	const bool bypass = (mPendingBypass >= 0) ? (mPendingBypass != 0) : mBypass;
+	bool bypass = (mPendingBypass >= 0) ? (mPendingBypass != 0) : mBypass;
+
+	// ... and what no block has brought yet: a host may save before one runs.
+	if (mAnyTold.load ())
+	{
+		overlayPreset (mToldPreset.load ());
+		for (int i = 0; i < kParamCount; ++i)
+			if (const double v = mTold[i].load (); v >= 0.0)
+				values[i] = v;
+		if (const double v = mToldBypass.load (); v >= 0.0)
+			bypass = (v >= 0.5);
+	}
 
 	// NORMALISED: a plain range may change between versions.
 	for (int i = 0; i < kParamCount; ++i)
@@ -624,6 +684,7 @@ tresult PLUGIN_API MinisonicProcessor::setState (IBStream* state)
 		applyParam (kParams[i].id, kParams[i].defaultNormalized ());
 	mBypass = false;
 	clearPendingSwitches ();
+	forgetTold ();
 
 	for (int32 i = 0; i < count; ++i)
 	{

@@ -64,7 +64,7 @@ endif()
 # loses it.
 #-----------------------------------------------------------------------------
 set(PLUGIN_NAME         "Minisonic")
-set(PLUGIN_VERSION      "0.2.0.4")
+set(PLUGIN_VERSION      "0.2.0.5")
 set(PLUGIN_DESCRIPTION  "Minisonic - a patchable monophonic synthesiser after the 1975 Minisonic 2")
 set(PLUGIN_COMPANY      "AE Cobley")   # no full stops; the same as the AU name's maker - see au-info.plist
 set(PLUGIN_BUNDLE_ID    "audio.minisonic.vst3")

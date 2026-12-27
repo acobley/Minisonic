@@ -20,7 +20,7 @@ static const Steinberg::FUID kMinisonicProcessorUID  (0x553BA440, 0x716D5B76, 0x
 static const Steinberg::FUID kMinisonicControllerUID (0x4E19ED63, 0xF7C94151, 0x17798A5D, 0xBF8357E0);
 
 //------------------------------------------------------------------------
-// Processor <-> controller messages: ONE, for the About box.
+// Processor <-> controller messages: TWO.
 //
 // Everything the two halves share while playing is a parameter - the
 // knobs, the buttons and the whole patch (one Enum parameter per receiving
@@ -41,5 +41,12 @@ static const char* const kMaxBlockAttribute    = "maxBlock";
 static const char* const kSampleBitsAttribute  = "sampleBits";
 static const char* const kProcessModeAttribute = "processMode";
 static const char* const kChannelsAttribute    = "channels";
+
+// THE VALUES ASKED FOR (27 Dec 2026), controller to processor, so that a
+// project saved before the next audio block has them: see IMinisonicTold.h.
+// Undelivered, it is only as it was: the block brings the change.
+static const char* const kParamToldMessage = "MinisonicParamTold";
+static const char* const kParamIdAttribute = "id";
+static const char* const kValueAttribute   = "value";
 
 } // namespace Minisonic

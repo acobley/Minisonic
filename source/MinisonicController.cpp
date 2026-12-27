@@ -228,6 +228,14 @@ tresult PLUGIN_API MinisonicController::setComponentState (IBStream* state)
 	if (!streamer.readInt32 (version) || version > kStateVersion || !streamer.readInt32 (count))
 		return kResultFalse;
 
+	mRestoring = true;
+	const tresult result = readState (streamer, version, count);
+	mRestoring = false;
+	return result;
+}
+
+tresult MinisonicController::readState (IBStreamer& streamer, int32 version, int32 count)
+{
 	// Defaults first, exactly as the processor's setState does.
 	for (int i = 0; i < kParamCount; ++i)
 		setParamNormalized (kParams[i].id, kParams[i].defaultNormalized ());
@@ -251,9 +259,7 @@ tresult PLUGIN_API MinisonicController::setComponentState (IBStream* state)
 	int32 program = 0;
 	if (!streamer.readInt32 (program))
 		program = 0;
-	mRestoring = true;
 	setParamNormalized (kProgram, presetNormalizedFromIndex (program));
-	mRestoring = false;
 	return kResultOk;
 }
 
@@ -291,9 +297,11 @@ void MinisonicController::showPreset (int index)
 	double values[kNumParams];
 	if (!factoryPresetValues (index, values))
 		return;
+	mShowingPreset = true;
 	for (int i = 0; i < kParamCount; ++i)
 		if (!isGlobalSetting (static_cast<ParamID> (i)))
 			setParamNormalized (static_cast<ParamID> (i), values[i]);
+	mShowingPreset = false;
 	if (componentHandler != nullptr)
 		componentHandler->restartComponent (kParamValuesChanged);
 }
@@ -304,11 +312,28 @@ tresult PLUGIN_API MinisonicController::setParamNormalized (ParamID tag, ParamVa
 	const tresult result = EditControllerEx1::setParamNormalized (tag, value);
 	if (result != kResultOk)
 		return result;
+	if (!mRestoring && !mShowingPreset)
+		tellProcessor (tag, value);
 	if (tag == kProgram && !mRestoring)
 		showPreset (presetIndexFromNormalized (value));
 	for (auto* editor : mEditors)
 		editor->updateControl (tag, value);
 	return result;
+}
+
+void MinisonicController::tellProcessor (ParamID tag, ParamValue value)
+{
+	// Not the wheels or the lamps: they are not in the state.
+	if (!isTableParam (tag) && tag != kBypass && tag != kProgram)
+		return;
+	if (IPtr<IMessage> message = owned (allocateMessage ()))
+	{
+		message->setMessageID (kParamToldMessage);
+		IAttributeList* attrs = message->getAttributes ();
+		attrs->setInt (kParamIdAttribute, tag);
+		attrs->setFloat (kValueAttribute, value);
+		sendMessage (message);
+	}
 }
 
 void MinisonicController::editFromPanel (ParamID tag, ParamValue value)

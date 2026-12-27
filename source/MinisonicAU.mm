@@ -18,6 +18,10 @@
 //     index / (count - 1), so Preset read back as another preset's name.
 // And in neither was the host told that the other values had moved.
 //
+// SAVING. The host's changes wait for the next Render, and SaveState asked
+// the processor without them (see IMinisonicTold.h). And one still waiting
+// when a state was restored was then applied on top of it.
+//
 // The SDK is not ours to edit (external/ is not in git), so this INCLUDES
 // auwrapper.mm, adds a subclass, and CMakeLists.txt builds this file in
 // place of it. au-info.plist's factoryFunction names the factory below.
@@ -26,6 +30,7 @@
 #include "public.sdk/source/vst/auwrapper/auwrapper.mm"
 
 #include "IMinisonicReset.h"
+#include "IMinisonicTold.h"
 #include "MinisonicParams.h"
 #include "MinisonicPresets.h"
 
@@ -35,6 +40,7 @@
 namespace Minisonic {
 
 DEF_CLASS_IID (IMinisonicReset)
+DEF_CLASS_IID (IMinisonicTold)
 
 class MinisonicAU : public Steinberg::Vst::AUWrapper
 {
@@ -71,6 +77,9 @@ public:
 		if (scope != kAudioUnitScope_Global || editController == nullptr)
 			return result;
 
+		if (Steinberg::FUnknownPtr<IMinisonicTold> processor { audioProcessor })
+			processor->told (id, value);
+
 		if (id == kProgram)
 		{
 			// The base takes value * count as the index, so the last is missed.
@@ -94,6 +103,25 @@ public:
 		}
 		else if (isTableParam (id) && mProgramWanted.load () != kNone)
 			mSetSince[id].store (value);   // set after the preset: it must win
+		return result;
+	}
+
+	ComponentResult RestoreState (CFPropertyListRef data) override
+	{
+		Steinberg::FUnknownPtr<IMinisonicTold> processor { audioProcessor };
+		const bool waiting = processor && processor->anyTold ();
+		mProgramWanted.store (kNone);
+		for (auto& later : mSetSince)
+			later.store (kNone);
+		const ComponentResult result = AUWrapper::RestoreState (data);
+		// The queue is Render's to empty, so follow what is in it with the
+		// restored values: the last of each wins, and the preset goes first.
+		if (result == noErr && waiting && editController != nullptr)
+		{
+			transferParamChanges.addChange (kProgram, editController->getParamNormalized (kProgram), 0);
+			for (int i = 0; i < kParamCount; ++i)
+				transferParamChanges.addChange (i, editController->getParamNormalized (i), 0);
+		}
 		return result;
 	}
 

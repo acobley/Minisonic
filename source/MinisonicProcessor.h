@@ -32,17 +32,19 @@
 #pragma once
 
 #include "IMinisonicReset.h"
+#include "IMinisonicTold.h"
 #include "MinisonicDsp.h"
 #include "MinisonicParams.h"
 #include "MinisonicPresets.h"
 
 #include "public.sdk/source/vst/vstaudioeffect.h"
 
+#include <atomic>
 #include <vector>
 
 namespace Minisonic {
 
-class MinisonicProcessor : public Steinberg::Vst::AudioEffect, public IMinisonicReset
+class MinisonicProcessor : public Steinberg::Vst::AudioEffect, public IMinisonicReset, public IMinisonicTold
 {
 public:
 	MinisonicProcessor ();
@@ -63,6 +65,11 @@ public:
 	/** IMinisonicReset, for the Audio Unit only. setProcessing is left alone
 	    on purpose: see IMinisonicReset.h. */
 	void PLUGIN_API resetSound () SMTG_OVERRIDE;
+	/** IMinisonicTold: for getState, until the next block. */
+	void PLUGIN_API told (Steinberg::Vst::ParamID id, Steinberg::Vst::ParamValue normalized) SMTG_OVERRIDE;
+	bool PLUGIN_API anyTold () SMTG_OVERRIDE { return mAnyTold.load (); }
+	/** kParamToldMessage, from the controller. */
+	Steinberg::tresult PLUGIN_API notify (Steinberg::Vst::IMessage* message) SMTG_OVERRIDE;
 	/** The About box's audio settings, to the controller (MinisonicIDs.h). */
 	void sendAudioSettings ();
 	Steinberg::tresult PLUGIN_API process (Steinberg::Vst::ProcessData& data) SMTG_OVERRIDE;
@@ -77,6 +84,7 @@ public:
 	OBJ_METHODS (MinisonicProcessor, Steinberg::Vst::AudioEffect)
 	DEFINE_INTERFACES
 		DEF_INTERFACE (IMinisonicReset)
+		DEF_INTERFACE (IMinisonicTold)
 	END_DEFINE_INTERFACES (Steinberg::Vst::AudioEffect)
 	REFCOUNT_METHODS (Steinberg::Vst::AudioEffect)
 
@@ -126,6 +134,14 @@ private:
 	/** What the host last sent for each table parameter, normalised -
 	    what getState writes. Initialised from the table's defaults. */
 	double mNormalized[kNumParams] = {};
+
+	/** What the host has been asked for since the last block (IMinisonicTold).
+	    Written on the UI thread, forgotten on the audio thread. < 0: none. */
+	std::atomic<double> mTold[kNumParams];
+	std::atomic<double> mToldBypass { -1.0 };
+	std::atomic<int>    mToldPreset { -1 };
+	std::atomic<bool>   mAnyTold { false };
+	void forgetTold ();
 
 	double mLastLamp[3] = { -1.0, -1.0, -1.0 };   // ES1, ES2, the EXT IN meter
 	double mSamplesSinceLamp = 0.0;
