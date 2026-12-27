@@ -82,6 +82,11 @@ int main (int argc, char** argv)
 	auto differ = [] (const std::vector<float>& a, const std::vector<float>& b) { int n = 0; for (size_t i = 0; i < a.size (); ++i) n += std::fabs (a[i] - b[i]) > 1e-5f; return n; };
 	auto named = [&] (int n) { return std::lround (get (kPreset) * 11) == n && current () == n; };
 
+	AudioUnitParameterInfo info = {};
+	size = sizeof info;
+	AudioUnitGetProperty (au, kAudioUnitProperty_ParameterInfo, kAudioUnitScope_Global, kPreset, &info, &size);
+	check ((info.flags & kAudioUnitParameterFlag_IsGlobalMeta) != 0, "Preset is flagged as moving other parameters (auval insists)");
+
 	spin (.3);
 	bool names = true, same = true, saved = true, heard = true;
 	for (int n = 0; n < 12; ++n)

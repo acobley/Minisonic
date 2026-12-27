@@ -97,6 +97,16 @@ public:
 		return result;
 	}
 
+	/** Preset moves the other parameters, and an AU must own up to that:
+	    without the flag auval fails, and Logic goes by auval. */
+	ComponentResult GetParameterInfo (AudioUnitScope scope, AudioUnitParameterID id, AudioUnitParameterInfo& info) override
+	{
+		const ComponentResult result = AUWrapper::GetParameterInfo (scope, id, info);
+		if (result == noErr && scope == kAudioUnitScope_Global && id == kProgram)
+			info.flags |= kAudioUnitParameterFlag_IsGlobalMeta;
+		return result;
+	}
+
 	OSStatus NewFactoryPresetSet (const AUPreset& preset) override
 	{
 		if (presets == nullptr || editController == nullptr || preset.presetNumber < 0 || preset.presetNumber >= numPresets)

@@ -36,6 +36,7 @@ jack for every module input and output and **no internal routing**.
 | 27 Dec 2026 | **Version 0.2.0.1**, a local test build of the bypass and AU reset fixes. Not released. Only `PLUGIN_VERSION` and `source/version.h` change: the AU's own version has three parts, so `resource/au-info.plist` stays at 0.2.0 |
 | 27 Dec 2026 | **Version 0.2.0.2**, a local test build. 0.2.0.1 hung the AU's reset on `setProcessing`, but REAPER's own VST3 bypass switches that off and on, so a held note was cut and stayed silent. `setProcessing` is the SDK's again, and the AU wrapper asks through `source/IMinisonicReset.h`. `tools/switch-check.sh` now covers it |
 | 27 Dec 2026 | **Version 0.2.0.3**, a local test build. **AU preset changes the host can see** (REAPER and SimpleDaw kept old values). Steinberg's wrapper skips the program parameter when it updates the controller, sends index / count where ours is index / (count - 1), and never tells the host's listeners. All three are put right in `source/MinisonicAU.mm`; `tools/au-values-check.cpp` covers them |
+| 27 Dec 2026 | **Version 0.2.0.4**, a local test build. 0.2.0.3 failed `auval`: now that Preset really moves the other parameters, it must carry the global meta flag (`GetParameterInfo` in `source/MinisonicAU.mm`). Run `auval` BEFORE handing out a build: put a copy with another subtype and bundle name in `~/Library/Audio/Plug-Ins/Components`, validate that, remove it |
 
 ## The decisions
 
