@@ -1,5 +1,6 @@
 //------------------------------------------------------------------------
-// Minisonic - the Audio Unit wrapper, with a working AudioUnitReset
+// Minisonic - the Audio Unit wrapper, with what Steinberg's leaves out:
+// a working AudioUnitReset, and preset changes the host can see
 //
 // Steinberg's AUWrapper does not override Reset, so a host's AudioUnitReset
 // (which hosts send before a render, or when the transport jumps) never
@@ -9,6 +10,14 @@
 // REAPER, 27 Dec 2026; the VST3 is fine.) Render asks the
 // processor through IMinisonicReset, not setProcessing: see that header.
 //
+// PRESETS. A host can choose one two ways, and the SDK's wrapper lost
+// something in each (REAPER and SimpleDaw, 27 Dec 2026):
+//   * by setting the Preset PARAMETER: the sound changed, but the controller
+//     was never told, so the host and the panel kept the old knobs and cables;
+//   * by the PresentPreset PROPERTY: the wrapper sends index / count, ours is
+//     index / (count - 1), so Preset read back as another preset's name.
+// And in neither was the host told that the other values had moved.
+//
 // The SDK is not ours to edit (external/ is not in git), so this INCLUDES
 // auwrapper.mm, adds a subclass, and CMakeLists.txt builds this file in
 // place of it. au-info.plist's factoryFunction names the factory below.
@@ -17,8 +26,11 @@
 #include "public.sdk/source/vst/auwrapper/auwrapper.mm"
 
 #include "IMinisonicReset.h"
+#include "MinisonicParams.h"
+#include "MinisonicPresets.h"
 
 #include <atomic>
+#include <pthread.h>
 
 namespace Minisonic {
 
@@ -27,7 +39,11 @@ DEF_CLASS_IID (IMinisonicReset)
 class MinisonicAU : public Steinberg::Vst::AUWrapper
 {
 public:
-	using AUWrapper::AUWrapper;
+	MinisonicAU (ComponentInstanceRecord* instance) : AUWrapper (instance)
+	{
+		for (auto& later : mSetSince)
+			later.store (kNone);
+	}
 
 	/** Only a note that it was asked for: Reset may come on any thread, and
 	    Render may be running. The next Render does it. */
@@ -48,8 +64,95 @@ public:
 		return AUWrapper::Render (flags, time, frames);
 	}
 
+	ComponentResult SetParameter (AudioUnitParameterID id, AudioUnitScope scope, AudioUnitElement element,
+	                              AudioUnitParameterValue value, UInt32 offset) override
+	{
+		const ComponentResult result = AUWrapper::SetParameter (id, scope, element, value, offset);
+		if (scope != kAudioUnitScope_Global || editController == nullptr)
+			return result;
+
+		if (id == kProgram)
+		{
+			// The base takes value * count as the index, so the last is missed.
+			if (value >= 1.f && presets != nullptr && numPresets > 0)
+			{
+				SetAFactoryPresetAsCurrent (presets[numPresets - 1]);
+				PropertyChanged (kAudioUnitProperty_PresentPreset, kAudioUnitScope_Global, 0);
+				PropertyChanged (kAudioUnitProperty_CurrentPreset, kAudioUnitScope_Global, 0);
+			}
+			// The controller is the main thread's. Automation comes on the
+			// audio thread, and waits for onTimer.
+			for (auto& later : mSetSince)
+				later.store (kNone);
+			if (pthread_main_np ())
+			{
+				mProgramWanted.store (kNone);
+				showProgram (value);
+			}
+			else
+				mProgramWanted.store (value);
+		}
+		else if (isTableParam (id) && mProgramWanted.load () != kNone)
+			mSetSince[id].store (value);   // set after the preset: it must win
+		return result;
+	}
+
+	OSStatus NewFactoryPresetSet (const AUPreset& preset) override
+	{
+		if (presets == nullptr || editController == nullptr || preset.presetNumber < 0 || preset.presetNumber >= numPresets)
+			return kAudioUnitErr_InvalidPropertyValue;
+		// presetNormalizedFromIndex, whose file is not in this binary.
+		const double value = numPresets > 1 ? static_cast<double> (preset.presetNumber) / (numPresets - 1) : 0.0;
+		transferParamChanges.addChange (kProgram, value, 0);
+		SetAFactoryPresetAsCurrent (presets[preset.presetNumber]);
+		mProgramWanted.store (kNone);
+		showProgram (value);
+		return noErr;
+	}
+
+protected:
+	void onTimer (Steinberg::Timer* t) override
+	{
+		float program = mProgramWanted.load ();
+		if (program != kNone && editController != nullptr)
+		{
+			showProgram (program);
+			mProgramWanted.compare_exchange_strong (program, kNone);
+			for (int i = 0; i < kParamCount; ++i)
+			{
+				const float value = mSetSince[i].exchange (kNone);
+				if (value == kNone)
+					continue;
+				editController->setParamNormalized (i, value);
+				GlobalScope ().GetElement (0)->SetParameter (i, value);
+			}
+		}
+		AUWrapper::onTimer (t);
+	}
+
+	/** The controller calls this once a preset's values are in place. The
+	    base copies them to where the host reads them; tell the host too. */
+	Steinberg::tresult PLUGIN_API restartComponent (Steinberg::int32 flags) override
+	{
+		const Steinberg::tresult result = AUWrapper::restartComponent (flags);
+		if ((flags & Steinberg::Vst::kParamValuesChanged) && paramListenerRef != nullptr)
+		{
+			AudioUnitParameter any = { GetComponentInstance (), kAUParameterListener_AnyParameter, kAudioUnitScope_Global, 0 };
+			AUParameterListenerNotify (paramListenerRef, nullptr, &any);
+		}
+		return result;
+	}
+
 private:
+	static constexpr float kNone = -1.f;
+
+	/** Main thread: the controller loads the preset's values, and calls
+	    restartComponent above. */
+	void showProgram (double value) { editController->setParamNormalized (kProgram, value); }
+
 	std::atomic<bool> mResetWanted { false };
+	std::atomic<float> mProgramWanted { kNone };   // chosen off the main thread
+	std::atomic<float> mSetSince[kNumParams];      // set while that waits
 };
 
 } // namespace Minisonic
