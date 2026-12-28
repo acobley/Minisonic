@@ -7,7 +7,8 @@ A patchable monophonic synthesiser for macOS, as a **VST3** and an
 
 - **Undo takes back a patch cable in REAPER (VST3).** REAPER made no undo
   step for a cable, so undoing one took back whatever came before it, such
-  as adding Minisonic to the track.
+  as adding Minisonic to the track. One undo now takes back a cable you
+  added, moved or unplugged.
 
 Sounds, presets and saved projects are unchanged, and projects go back and
 forth between the two.
