@@ -342,6 +342,13 @@ void MinisonicController::editFromPanel (ParamID tag, ParamValue value)
 	setParamNormalized (tag, value);
 	performEdit (tag, value);
 	endEdit (tag);
+
+	// A cable is NOT AUTOMATABLE (see initialize), and REAPER makes no undo
+	// step for an edit to such a parameter: its undo then took back the step
+	// before, which could be adding the plug-in. Saying that the project has
+	// changed gets the cable a step of its own.
+	if (isPatchParam (tag))
+		setDirty (true);
 }
 
 IPlugView* PLUGIN_API MinisonicController::createView (FIDString name)
